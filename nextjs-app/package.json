@@ -28,7 +28,7 @@
     "three": "^0.185.0"
   },
   "devDependencies": {
-    "@serwist/turbopack": "^9.5.12",
+    "@serwist/turbopack": "^9.6.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
