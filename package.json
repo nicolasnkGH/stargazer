@@ -10,7 +10,7 @@
     "test": "npx playwright test tests/smoke.spec.js"
   },
   "devDependencies": {
-    "@lhci/cli": "^0.16.1",
+    "@lhci/cli": "^0.17.0",
     "@playwright/test": "^1.65.2"
   }
 }
