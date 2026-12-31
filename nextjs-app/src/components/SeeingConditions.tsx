@@ -84,9 +84,9 @@ function ScoreBreakdownStrip({ breakdown }: { breakdown?: ScoreBreakdown }) {
         const tone = getTone(data.score);
         return (
           <div key={key} className={`rounded-lg border px-2 py-1.5 ${tone.border}`}>
-            <div className="flex items-center justify-between text-[0.65rem] mb-1">
-              <span className="text-zinc-400 font-medium">{label}</span>
-              <span className={`font-semibold ${tone.text}`}>
+            <div className="flex items-center justify-between gap-1 text-[0.65rem] mb-1">
+              <span className="text-zinc-400 font-medium truncate">{label}</span>
+              <span className={`font-semibold whitespace-nowrap ${tone.text}`}>
                 {data.status} · {data.score}/10
               </span>
             </div>

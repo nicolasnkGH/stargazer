@@ -19,6 +19,31 @@ export interface HourlyCondition {
   status: "good" | "marginal" | "poor";
 }
 
+export interface ViewingPick {
+  id: string;
+  name: string;
+  constellation?: string;
+  type?: string;
+  magnitude?: number | null;
+  altitude_deg: number;
+  direction: string;
+  size_arcmin?: number | null;
+  how_to_find: string;
+  tip?: string;
+  bortle_ok?: boolean;
+  dwarf3_framing?: string;
+  dwarf3_filter?: string;
+  dwarf3_settings?: string;
+  capture_score?: number;
+  reason?: string;
+}
+
+export interface ViewingPicksByMode {
+  bare_eye: ViewingPick[];
+  telescope: ViewingPick[];
+  astrophotography: ViewingPick[];
+}
+
 export interface SeeingData {
   seeing_score: number;
   seeing_score_raw: number;
@@ -39,6 +64,7 @@ export interface SeeingData {
   moon_fact?: string;
   hourly_clouds?: number[];
   hourly_breakdown?: HourlyCondition[];
+  viewing_picks?: ViewingPicksByMode;
 }
 
 export interface TwilightTimeline {

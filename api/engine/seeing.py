@@ -269,9 +269,18 @@ def _ai_seeing_analysis(weather: dict, moon_illum: float, moon_alt: float, visib
     det_window = det["best_window"]
 
     if visible_targets:
-        # Just grab the top 15 highest altitude targets so we don't blow up the prompt context
-        targets_str = ", ".join([f"{t['name']} (Mag {t.get('magnitude', '?')})" for t in visible_targets[:15]])
-        target_prompt = f"\n- Top visible deep-sky targets tonight: {targets_str}\nSelect up to 3 of these as 'recommended_targets' considering the moon and weather."
+        # Filter to targets actually above the horizon (alt >= 15°) and sort by altitude + brightness
+        above_targets = [t for t in visible_targets if (t.get("altitude_deg") or -99) >= 15]
+        above_targets.sort(key=lambda x: (
+            0 if any(k in str(x.get("type", "")).lower() for k in ("nebula", "galaxy", "cluster")) else 1,
+            -(x.get("altitude_deg") or 0),
+            x.get("magnitude") if x.get("magnitude") is not None else 99,
+        ))
+        targets_str = ", ".join([
+            f"{t['name']} (Mag {t.get('magnitude', '?')}, {round(t.get('altitude_deg', 0))}° {t.get('direction', '')})"
+            for t in above_targets[:15]
+        ])
+        target_prompt = f"\n- Top visible targets above the horizon right now at this location: {targets_str}\nSelect up to 3 of these as 'recommended_targets' considering the moon and weather."
     else:
         target_prompt = ""
 
@@ -569,6 +578,248 @@ def _compute_score_breakdown(weather: dict, moon_illum: float, moon_alt: float) 
         "darkness":     {"score": dark, "status": dark_status},
     }
     return score, breakdown
+
+
+def _build_viewing_picks(
+    visible_targets: list,
+    weather: dict,
+    moon_illum: float,
+    moon_alt: float,
+    lang: str = "en",
+) -> dict:
+    """
+    Build real, location-aware viewing picks across 3 modes:
+      - bare_eye: Bright stars, iconic naked-eye clusters/nebulae above 15°
+      - telescope: Visual DSOs & double stars above 20° with eyepiece guidance
+      - astrophotography: Dwarf 3 SkyFinder-style DSO ranking (126'x71' FOV fit,
+        Duo-Band vs Astro filter, exposure/gain tuned to tonight's wind, capture score)
+    """
+    if not visible_targets:
+        return {"bare_eye": [], "telescope": [], "astrophotography": []}
+
+    wind_s = weather.get("wind_surface") or 0
+    cloud = weather.get("cloud_total") if weather.get("cloud_total") is not None else 50
+    moon_up = moon_alt > 5 and moon_illum > 45
+
+    def _is_dso(t_type: str) -> bool:
+        tl = t_type.lower()
+        return any(k in tl for k in ("nebula", "galaxy", "cluster", "remnant", "asterism"))
+
+    def _is_emission(t_type: str, name: str = "") -> bool:
+        tl = t_type.lower()
+        nl = name.lower()
+        if "reflection" in tl:
+            return False
+        return any(k in tl for k in ("emission", "planetary nebula", "supernova remnant", "nebula")) or any(
+            k in nl for k in ("rosette", "horsehead", "ic 434", "lagoon", "trifid", "carina", "orion nebula", "eagle", "omega", "veil")
+        )
+
+    def _is_generic_bayer(name: str) -> bool:
+        # Deprioritize plain catalog abbreviations like "Alp For", "Bet Cae" when iconic targets are up
+        parts = name.split()
+        return len(parts) == 2 and parts[0] in ("Alp", "Bet", "Gam", "Del", "Eps", "Zet", "Eta", "The", "Kap", "Lam", "Sig", "Tau", "Ups", "Phi", "Chi", "Psi", "Ome")
+
+    def _how_to_find(alt: float, direction: str) -> str:
+        alt_r = round(alt)
+        if lang == "pt":
+            return f"Olhe para {direction} a {alt_r}° de altitude"
+        if lang == "es":
+            return f"Mire hacia {direction} a {alt_r}° de altitud"
+        return f"Look {direction} at {alt_r}° altitude"
+
+    # ── 1. Bare Eye Picks ─────────────────────────────────────────────────────
+    bare_candidates = []
+    for t in visible_targets:
+        alt = t.get("altitude_deg") or -99
+        mag = t.get("magnitude")
+        if mag is None:
+            mag = 99
+        if alt < 15:
+            continue
+        is_naked = t.get("difficulty") == "naked_eye" or mag <= 4.2
+        if not is_naked:
+            continue
+        t_type = str(t.get("type", "Star"))
+        name = t.get("name", "Target")
+        # Rank iconic DSOs & famous bright stars ahead of plain Bayer abbreviations
+        rank = 0.0
+        if _is_dso(t_type):
+            rank += 30
+        if not _is_generic_bayer(name):
+            rank += 25
+        rank += max(0, (5.0 - mag) * 8)
+        rank += min(alt, 75) * 0.4
+        bare_candidates.append((rank, t))
+
+    bare_candidates.sort(key=lambda x: -x[0])
+    bare_eye = []
+    for _, t in bare_candidates[:6]:
+        alt = round(t.get("altitude_deg") or 0)
+        direction = t.get("direction") or "sky"
+        t_type = str(t.get("type", "Star"))
+        mag = t.get("magnitude")
+        tip = (
+            "Binoculars reveal extra structure & faint stars"
+            if _is_dso(t_type)
+            else "Bright naked-eye landmark — no gear needed"
+        )
+        bare_eye.append({
+            "id": t.get("id", t.get("name", "").lower().replace(" ", "_")),
+            "name": t.get("name", "Target"),
+            "constellation": t.get("constellation", ""),
+            "type": t_type,
+            "magnitude": round(mag, 1) if isinstance(mag, (int, float)) else None,
+            "altitude_deg": alt,
+            "direction": direction,
+            "size_arcmin": t.get("size_arcmin"),
+            "how_to_find": _how_to_find(alt, direction),
+            "tip": tip,
+            "reason": t.get("description", tip)[:140],
+        })
+
+    # ── 2. Telescope Picks ────────────────────────────────────────────────────
+    scope_candidates = []
+    for t in visible_targets:
+        alt = t.get("altitude_deg") or -99
+        if alt < 20:
+            continue
+        t_type = str(t.get("type", ""))
+        tl = t_type.lower()
+        is_visual_target = _is_dso(t_type) or any(k in tl for k in ("double", "triple", "multiple", "variable"))
+        if not is_visual_target:
+            continue
+        mag = t.get("magnitude") if t.get("magnitude") is not None else 12.0
+        bortle_ok = bool(t.get("bortle_ok", True))
+        rank = 0.0
+        if bortle_ok:
+            rank += 25
+        if any(k in tl for k in ("globular", "open cluster", "planetary", "nebula", "galaxy")):
+            rank += 15
+        rank += max(0, (11.0 - mag) * 4)
+        rank += min(alt, 80) * 0.5
+        scope_candidates.append((rank, t))
+
+    scope_candidates.sort(key=lambda x: -x[0])
+    telescope = []
+    for _, t in scope_candidates[:6]:
+        alt = round(t.get("altitude_deg") or 0)
+        direction = t.get("direction") or "sky"
+        size = t.get("size_arcmin") or 0
+        t_type = str(t.get("type", "DSO"))
+        mag = t.get("magnitude")
+        if size >= 25:
+            eyepiece = "Wide-field low power (30–50×)"
+        elif size >= 5:
+            eyepiece = "Medium power (80–120×)"
+        else:
+            eyepiece = "High power (150×+)"
+        telescope.append({
+            "id": t.get("id", t.get("name", "").lower().replace(" ", "_")),
+            "name": t.get("name", "Target"),
+            "constellation": t.get("constellation", ""),
+            "type": t_type,
+            "magnitude": round(mag, 1) if isinstance(mag, (int, float)) else None,
+            "altitude_deg": alt,
+            "direction": direction,
+            "size_arcmin": size if size else None,
+            "how_to_find": _how_to_find(alt, direction),
+            "tip": eyepiece,
+            "bortle_ok": bool(t.get("bortle_ok", True)),
+            "reason": t.get("description", eyepiece)[:140],
+        })
+
+    # ── 3. Astrophotography / Dwarf 3 SkyFinder Picks ─────────────────────────
+    # Dwarf 3 Telephoto FOV ≈ 2.1° × 1.2° (126' × 71'), Sony IMX678, VIS / Astro / Duo-Band
+    astro_candidates = []
+    for t in visible_targets:
+        alt = t.get("altitude_deg") or -99
+        if alt < 25:
+            continue
+        t_type = str(t.get("type", ""))
+        if not _is_dso(t_type):
+            continue
+        size = float(t.get("size_arcmin") or 0)
+        if size < 1.5:
+            continue
+        mag = float(t.get("magnitude") if t.get("magnitude") is not None else 11.0)
+        is_em = _is_emission(t_type, t.get("name", ""))
+        tl = t_type.lower()
+        # Exclude star-centric entries like "Open Cluster / Star" from top astrophotography spots
+        if "/ star" in tl:
+            continue
+
+        # Framing fit for Dwarf 3 126' x 71' sensor
+        if 12.0 <= size <= 105.0:
+            framing = "Ideal Fit"
+            fit_pts = 35
+        elif size > 105.0:
+            framing = "Mosaic"
+            fit_pts = 26
+        elif 4.5 <= size < 12.0:
+            framing = "Compact"
+            fit_pts = 22
+        else:
+            framing = "Small (Crop)"
+            fit_pts = 10
+
+        # Filter recommendation
+        d3_filter = "Duo-Band" if is_em else "Astro"
+
+        # Exposure & Gain suggestion tuned to wind & filter
+        if wind_s > 25:
+            d3_settings = "15s · Gain 60 (short subs for wind)"
+        elif is_em:
+            d3_settings = "30s EQ / 15s Alt-Az · Gain 60"
+        else:
+            d3_settings = "15s–30s EQ · Gain 60"
+
+        # Capture score (0–100)
+        alt_pts = 30 if 35 <= alt <= 80 else (24 if alt > 80 else 18)
+        bright_pts = max(4, min(22, round((12.5 - mag) * 2.5)))
+        showpiece_pts = 8 if any(k in tl for k in ("nebula", "galaxy", "remnant")) else 2
+        filter_pts = 10 if (is_em or not moon_up) else 4
+        bortle_pts = 5 if (t.get("bortle_ok", True) or is_em) else 0
+        weather_penalty = 0
+        if wind_s > 30:
+            weather_penalty += 12
+        elif wind_s > 20:
+            weather_penalty += 5
+        if cloud > 40:
+            weather_penalty += 15
+
+        capture_score = max(15, min(99, fit_pts + alt_pts + bright_pts + showpiece_pts + filter_pts + bortle_pts - weather_penalty))
+        astro_candidates.append((capture_score, t, framing, d3_filter, d3_settings))
+
+    astro_candidates.sort(key=lambda x: -x[0])
+    astrophotography = []
+    for cap_score, t, framing, d3_filter, d3_settings in astro_candidates[:6]:
+        alt = round(t.get("altitude_deg") or 0)
+        direction = t.get("direction") or "sky"
+        size = t.get("size_arcmin")
+        mag = t.get("magnitude")
+        t_type = str(t.get("type", "DSO"))
+        astrophotography.append({
+            "id": t.get("id", t.get("name", "").lower().replace(" ", "_")),
+            "name": t.get("name", "Target"),
+            "constellation": t.get("constellation", ""),
+            "type": t_type,
+            "magnitude": round(mag, 1) if isinstance(mag, (int, float)) else None,
+            "altitude_deg": alt,
+            "direction": direction,
+            "size_arcmin": round(size, 1) if isinstance(size, (int, float)) else None,
+            "how_to_find": _how_to_find(alt, direction),
+            "dwarf3_framing": framing,
+            "dwarf3_filter": d3_filter,
+            "dwarf3_settings": d3_settings,
+            "capture_score": cap_score,
+            "reason": t.get("description", "")[:140],
+        })
+
+    return {
+        "bare_eye": bare_eye,
+        "telescope": telescope,
+        "astrophotography": astrophotography,
+    }
 
 
 def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, moon_distance_km: int = 384400, visible_targets: list = None, lang: str = "en", hourly_breakdown: list = None) -> dict:
@@ -954,8 +1205,8 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
     score = analysis["score"]
     score_breakdown = analysis.get("score_breakdown") or _compute_score_breakdown(weather_snapshot, moon_illum, moon_alt)[1]
 
-    # Map 1-10 AI score → 1-5 stars for legacy badge compatibility
-    stars = max(1, round(score / 2))
+    # Map 1-10 AI score → 1-5 stars (half-up rounding so 5/10 → 3/5 Average instead of 2/5 Poor)
+    stars = max(1, min(5, (score + 1) // 2))
 
     seeing_labels_5 = {
         5: "⭐⭐⭐⭐⭐ Exceptional",
@@ -987,6 +1238,8 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
             "status":      label,
         })
 
+    viewing_picks = _build_viewing_picks(targets, weather_snapshot, moon_illum, moon_alt, lang=lang)
+
     res = {
         # Core score (1-10) and 5-star display
         "seeing_score":       stars,          # 1-5 for badge/stars UI
@@ -999,6 +1252,7 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
         "best_window":        analysis["best_window"],
         "warnings":           analysis["warnings"],
         "recommended_targets": analysis.get("recommended_targets", []),
+        "viewing_picks":      viewing_picks,
         "fallback_message":   analysis.get("fallback_message", ""),
         "event_of_the_night": analysis.get("event_of_the_night", None),
         "ai_powered":         analysis["ai_powered"],
