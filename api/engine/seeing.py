@@ -78,7 +78,7 @@ def _call_ai_api(api_url, api_model, payload, auth_header, timeout_sec):
 
 
 
-def _parse_ai_response(data):
+def _parse_ai_response(data, fallback_best_window: str = "Check conditions"):
     """Extract JSON from AI response. Returns dict with score or None."""
     try:
         msg = data["choices"][0]["message"]
@@ -115,12 +115,14 @@ def _parse_ai_response(data):
     if result and "score" in result:
         score = int(result.get("score", 0))
         if 1 <= score <= 10:
+            raw_bw = str(result.get("best_window", "")).strip()
+            is_empty_bw = raw_bw.lower() in ("", "none", "null", "n/a", "none.", "no clear window tonight")
             return {
                 "score": score,
                 "label": str(result.get("label", ""))[:60],
-                "explanation": str(result.get("explanation", ""))[:300],
-                "best_window": "No clear window tonight" if str(result.get("best_window", "")).strip().lower() in ("none", "null", "n/a", "none.") else str(result.get("best_window", "Check conditions"))[:60],
-                "warnings": [str(w)[:80] for w in result.get("warnings", [])[:4]],
+                "explanation": str(result.get("explanation", ""))[:420],
+                "best_window": fallback_best_window if is_empty_bw else raw_bw[:80],
+                "warnings": [str(w)[:100] for w in result.get("warnings", [])[:4]],
                 "recommended_targets": result.get("recommended_targets", []),
                 "ai_powered": True,
             }
@@ -132,7 +134,20 @@ def _save_result(current_hash, result, fallback_args):
     db = _load_ai_cache()
     if result:
         if fallback_args:
-            weather, moon_illum, moon_alt, moon_dist = fallback_args
+            weather, moon_illum, moon_alt, moon_dist = fallback_args[:4]
+            hourly_breakdown = fallback_args[4] if len(fallback_args) > 4 else None
+            det = _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist, hourly_breakdown=hourly_breakdown)
+            # Anchor AI score within ±1 of deterministic score to prevent wild swings
+            det_score = det["score"]
+            result["score"] = max(1, min(10, max(det_score - 1, min(det_score + 1, int(result["score"])))))
+            result["score_breakdown"] = det["score_breakdown"]
+            # If skies are actually clear, never let AI say "No clear window tonight"
+            if (weather.get("cloud_total") or 0) < 25 and "no clear" in result.get("best_window", "").lower():
+                result["best_window"] = det["best_window"]
+            # Filter out hallucinated moon glare warnings when moon is below horizon
+            if moon_alt <= 0 and result.get("warnings"):
+                result["warnings"] = [w for w in result["warnings"] if "moon" not in w.lower()]
+
             if moon_illum < 3: phase_name = "🌑 New Moon"
             elif moon_illum < 45: phase_name = "🌒 Waxing Crescent"
             elif moon_illum < 55: phase_name = "🌓 First Quarter"
@@ -146,8 +161,9 @@ def _save_result(current_hash, result, fallback_args):
         db[current_hash] = {"timestamp": int(time.time()), "data": result}
         _save_ai_cache(db)
     elif fallback_args:
-        weather, moon_illum, moon_alt, moon_dist = fallback_args
-        fb = _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist)
+        weather, moon_illum, moon_alt, moon_dist = fallback_args[:4]
+        hourly_breakdown = fallback_args[4] if len(fallback_args) > 4 else None
+        fb = _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist, hourly_breakdown=hourly_breakdown)
         fb["ai_powered"] = False
         db[current_hash] = {"timestamp": int(time.time()), "data": fb}
         _save_ai_cache(db)
@@ -161,13 +177,18 @@ def _background_ai_task(payload, headers, current_hash, fallback_args=None):
     auth_header = AI_API_KEY if AI_API_KEY else None
     fallback_auth_header = FALLBACK_AI_API_KEY if FALLBACK_AI_API_KEY else auth_header
     timeout_sec = max(AI_TIMEOUT, 15)  # at least 15s per API
+    fallback_bw = "Check conditions"
+    if fallback_args:
+        weather, moon_illum, moon_alt, moon_dist = fallback_args[:4]
+        hourly_breakdown = fallback_args[4] if len(fallback_args) > 4 else None
+        fallback_bw = _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist, hourly_breakdown=hourly_breakdown)["best_window"]
 
     # 1. Primary remote API
     if AI_API_URL and AI_MODEL:
         try:
             logging.info("AI Seeing: Trying primary API %s", AI_API_URL)
             data = _call_ai_api(AI_API_URL, AI_MODEL, payload, auth_header, timeout_sec)
-            result = _parse_ai_response(data)
+            result = _parse_ai_response(data, fallback_best_window=fallback_bw)
             if result:
                 logging.info("AI Seeing: Primary API succeeded")
                 _save_result(current_hash, result, fallback_args)
@@ -181,7 +202,7 @@ def _background_ai_task(payload, headers, current_hash, fallback_args=None):
         try:
             logging.info("AI Seeing: Trying fallback remote API %s", FALLBACK_AI_API_URL)
             data = _call_ai_api(FALLBACK_AI_API_URL, FALLBACK_AI_MODEL, payload, fallback_auth_header, timeout_sec)
-            result = _parse_ai_response(data)
+            result = _parse_ai_response(data, fallback_best_window=fallback_bw)
             if result:
                 logging.info("AI Seeing: Fallback remote API succeeded")
                 _save_result(current_hash, result, fallback_args)
@@ -195,7 +216,7 @@ def _background_ai_task(payload, headers, current_hash, fallback_args=None):
         try:
             logging.info("AI Seeing: Trying local model %s", LOCAL_AI_URL)
             data = _call_ai_api(LOCAL_AI_URL, LOCAL_AI_MODEL, payload, auth_header, timeout_sec)
-            result = _parse_ai_response(data)
+            result = _parse_ai_response(data, fallback_best_window=fallback_bw)
             if result:
                 logging.info("AI Seeing: Local model succeeded")
                 _save_result(current_hash, result, fallback_args)
@@ -209,7 +230,7 @@ def _background_ai_task(payload, headers, current_hash, fallback_args=None):
     _save_result(current_hash, None, fallback_args)
 
 
-def _ai_seeing_analysis(weather: dict, moon_illum: float, moon_alt: float, visible_targets: list = None, window_label: str = "averaged 8 PM – 4 AM local time", lat: float = 0.0, lon: float = 0.0, lang: str = "en", moon_dist: int = 384400) -> Optional[dict]:
+def _ai_seeing_analysis(weather: dict, moon_illum: float, moon_alt: float, visible_targets: list = None, window_label: str = "averaged 8 PM – 4 AM local time", lat: float = 0.0, lon: float = 0.0, lang: str = "en", moon_dist: int = 384400, hourly_breakdown: list = None) -> Optional[dict]:
     """
     Call Qwen3.5-9B with a structured astronomy seeing prompt.
     Returns dict with score (1-10), label, explanation, best_window, warnings[].
@@ -222,7 +243,7 @@ def _ai_seeing_analysis(weather: dict, moon_illum: float, moon_alt: float, visib
     # This ensures stability across minor weather float changes and page refreshes.
     import time
     time_block = int(time.time()) // 10800
-    current_hash = f"{round(float(lat), 2)}_{round(float(lon), 2)}_{time_block}_{lang}_v2"
+    current_hash = f"{round(float(lat), 2)}_{round(float(lon), 2)}_{time_block}_{lang}_v3"
     
     # Cache Hit
     cache_db = _load_ai_cache()
@@ -242,12 +263,21 @@ def _ai_seeing_analysis(weather: dict, moon_illum: float, moon_alt: float, visib
     import datetime
     current_date = datetime.datetime.now().strftime("%B %d, %Y")
 
+    det = _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist, hourly_breakdown=hourly_breakdown)
+    bd = det["score_breakdown"]
+    det_score = det["score"]
+    det_window = det["best_window"]
+
     if visible_targets:
         # Just grab the top 15 highest altitude targets so we don't blow up the prompt context
         targets_str = ", ".join([f"{t['name']} (Mag {t.get('magnitude', '?')})" for t in visible_targets[:15]])
         target_prompt = f"\n- Top visible deep-sky targets tonight: {targets_str}\nSelect up to 3 of these as 'recommended_targets' considering the moon and weather."
     else:
         target_prompt = ""
+
+    moon_status = f"{moon_illum:.0f}% illuminated, currently {moon_alt:.1f}° {'above' if moon_alt > 0 else 'BELOW'} horizon"
+    if moon_alt <= 0:
+        moon_status += " (NOT interfering with observing right now — do NOT warn about moon glare)"
 
     lang_instruction = f"\nCRITICAL: All string values in your JSON response (label, explanation, warnings, fallback_message, recommended_targets names and reasons) MUST be written in the ISO language code '{lang}'. Do not use English unless '{lang}' is 'en'." if lang != "en" else ""
 
@@ -260,20 +290,35 @@ Tonight's atmospheric data ({window_label}):
 - Upper-atmosphere wind (500hPa jet stream proxy): {weather.get('wind_upper', '?')} km/h
 - Precipitation probability: {weather.get('precip', '?')}%
 - Relative humidity: {weather.get('humidity', '?')}%
-- Dew point spread (temp − dewpoint): {weather.get('dew_spread', '?')}°C  [<3°C = fogging risk]
+- Dew point spread (temp − dewpoint): {weather.get('dew_spread', '?')}°C  [<2.5°C = high lens fogging risk]
 - Surface pressure: {weather.get('pressure', '?')} hPa
 - Visibility: {weather.get('visibility_km', '?')} km
 - High cirrus clouds present: {'Yes' if (weather.get('cloud_high') or 0) > 20 else 'No'}
-- Moon: {moon_illum:.0f}% illuminated, currently {moon_alt:.1f}° above horizon{target_prompt}
+- Moon: {moon_status}{target_prompt}
 
-Rate the astronomical seeing quality on a scale of 1–10 (10 = perfect, 1 = stay inside).
-Consider: transparency, atmospheric stability, dew risk, moon interference.
+Baseline deterministic assessment (use this as your scoring anchor — stay within ±1 of baseline_score):
+- baseline_score: {det_score}/10
+- sky_clarity: {bd['sky_clarity']['score']}/10 ({bd['sky_clarity']['status']})
+- atmosphere_stability: {bd['atmosphere']['score']}/10 ({bd['atmosphere']['status']})
+- dew_moisture: {bd['dew_moisture']['score']}/10 ({bd['dew_moisture']['status']})
+- darkness: {bd['darkness']['score']}/10 ({bd['darkness']['status']})
+- suggested_best_window: "{det_window}"
 
-1. If the score is < 4, leave `recommended_targets` empty. Instead, generate a fun, creative `fallback_message` suggesting an indoor activity (like reading a book or watching YouTube) because they are out of luck tonight.
-2. Based on {current_date}, is there any notable astronomical happening today? (e.g. meteor shower peak, equinox, solstice, planetary conjunction). If so, provide an `event_of_the_night`. Otherwise, return null.
+Scoring rubric (1–10):
+- 8–10 (GO): Clear skies, calm air, low dew risk. Great for telescopes & astrophotography.
+- 6–7 (GO): Good skies with minor limitations (e.g., light breeze, mild dew risk, or bright moon).
+- 4–5 (MARGINAL): Skies are clear or partly clear, OR significant atmospheric limits (strong wind 25–40 km/h, high dew risk <2.5°C, or jet stream turbulence) degrade telescope views — still usable for naked-eye, binoculars, or sheltered/dew-heated rigs.
+- 1–3 (NO GO): Heavy cloud cover (>75%), rain, dense fog, or unsafe winds (>45 km/h).
+
+Writing rules:
+1. Always clearly distinguish SKY CLARITY (clouds) from ATMOSPHERIC CONDITIONS (wind, turbulence, dew/humidity). If clouds are <25% but score is <7, explicitly state that the sky is clear of clouds while explaining how wind, turbulence, or dew affect telescopes/imaging and what observing (e.g., naked-eye, binoculars, dew heater) is still viable.
+2. Never say "No clear window tonight" if cloud cover is <25% — use "{det_window}" or describe when wind/dew are mildest.
+3. Do NOT warn about Moon illumination if the Moon is below the horizon (altitude <= 0°).
+4. If the score is < 4, leave `recommended_targets` empty and generate a fun `fallback_message`.
+5. Based on {current_date}, if there is a notable astronomical event today, provide `event_of_the_night`; otherwise return null.
 
 Respond ONLY with valid JSON — no markdown, no explanation outside the JSON:
-{{"score": <int 1-10>, "label": "<short label>", "explanation": "<2 sentences>", "best_window": "<e.g. 10 PM – Midnight>", "warnings": [<list of strings>], "recommended_targets": [{{"name": "<Target Name>", "constellation": "<Constellation>", "magnitude": "<e.g., 1.5>", "distance_ly": "<e.g., 400 Light Years>", "equipment": "<Naked Eye / Binoculars / Telescope>", "how_to_find": "<1 sentence guide>", "reason": "<Why it's good tonight>"}}], "fallback_message": "<fun message or empty>", "event_of_the_night": {{"name": "<Event Name>", "description": "<Description>"}} or null}}{lang_instruction}"""
+{{"score": <int 1-10>, "label": "<short label>", "explanation": "<2-3 clear sentences>", "best_window": "<e.g. {det_window}>", "warnings": [<list of strings>], "recommended_targets": [{{"name": "<Target Name>", "constellation": "<Constellation>", "magnitude": "<e.g., 1.5>", "distance_ly": "<e.g., 400 Light Years>", "equipment": "<Naked Eye / Binoculars / Telescope>", "how_to_find": "<1 sentence guide>", "reason": "<Why it's good tonight>"}}], "fallback_message": "<fun message or empty>", "event_of_the_night": {{"name": "<Event Name>", "description": "<Description>"}} or null}}{lang_instruction}"""
 
     headers = {"Content-Type": "application/json"}
     if AI_API_KEY:
@@ -292,19 +337,20 @@ Respond ONLY with valid JSON — no markdown, no explanation outside the JSON:
 
     try:
         import threading, time, os
+        fallback_tuple = (weather, moon_illum, moon_alt, moon_dist, hourly_breakdown)
         # If in a serverless environment (like Cloud Run), CPU is throttled after HTTP response returns.
         # Run synchronously and DO NOT write "processing" lock to cache to prevent polling deadlocks.
         if os.getenv("K_SERVICE"):
-            _background_ai_task(payload, headers, current_hash, (weather, moon_illum, moon_alt, moon_dist))
+            _background_ai_task(payload, headers, current_hash, fallback_tuple)
             cache_db = _load_ai_cache()
-            return cache_db.get(current_hash, {}).get("data", _rule_based_seeing_score(weather, moon_illum, moon_alt, moon_dist))
+            return cache_db.get(current_hash, {}).get("data", det)
         
         # On standard servers, mark as processing in cache and start thread
         cache_db = _load_ai_cache()
         cache_db[current_hash] = {"timestamp": int(time.time()), "data": {"status": "processing"}}
         _save_ai_cache(cache_db)
         
-        t = threading.Thread(target=_background_ai_task, args=(payload, headers, current_hash, (weather, moon_illum, moon_alt, moon_dist)))
+        t = threading.Thread(target=_background_ai_task, args=(payload, headers, current_hash, fallback_tuple))
         t.start()
         
         return {"status": "processing"}
@@ -315,12 +361,222 @@ Respond ONLY with valid JSON — no markdown, no explanation outside the JSON:
         return None
 
 
-def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, moon_distance_km: int = 384400, visible_targets: list = None, lang: str = "en") -> dict:
+def _format_hour_12(h: int) -> str:
+    h = h % 24
+    return f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}"
+
+
+def _compute_hourly_breakdown(hourly: dict, start_idx: int, count: int = 8) -> list:
+    """Compute per-hour observing conditions (clouds, wind, dew spread, precip, status)."""
+    clouds = hourly.get("cloudcover") or []
+    winds = hourly.get("windspeed_10m") or []
+    temps = hourly.get("temperature_2m") or []
+    dews = hourly.get("dewpoint_2m") or []
+    precips = hourly.get("precipitation_probability") or []
+
+    rows = []
+    for offset in range(count):
+        idx = start_idx + offset
+        hour_of_day = idx % 24
+        c = clouds[idx] if idx < len(clouds) and clouds[idx] is not None else 50
+        w = winds[idx] if idx < len(winds) and winds[idx] is not None else 10
+        p = precips[idx] if idx < len(precips) and precips[idx] is not None else 0
+        t_val = temps[idx] if idx < len(temps) else None
+        d_val = dews[idx] if idx < len(dews) else None
+        spread = round(t_val - d_val, 1) if (t_val is not None and d_val is not None) else None
+
+        if c > 65 or p > 45 or w > 45:
+            status = "poor"
+        elif c > 25 or p > 20 or w > 25 or (spread is not None and spread < 2.5):
+            status = "marginal"
+        else:
+            status = "good"
+
+        rows.append({
+            "hour": hour_of_day,
+            "cloud_pct": round(c),
+            "wind_kmh": round(w, 1),
+            "dew_spread": spread,
+            "precip_prob": round(p),
+            "status": status,
+        })
+    return rows
+
+
+def _derive_best_window(hourly_breakdown: Optional[list], cloud_total: float, precip: float, wind_s: float, spread: Optional[float]) -> str:
+    """Derive an accurate, human-friendly observing window from hourly telemetry."""
+    if hourly_breakdown:
+        # 1. Look for longest contiguous run of "good" hours
+        def longest_run(target_statuses):
+            best_s, best_len = -1, 0
+            cur_s, cur_len = -1, 0
+            for i, row in enumerate(hourly_breakdown):
+                if row["status"] in target_statuses:
+                    if cur_len == 0:
+                        cur_s = i
+                    cur_len += 1
+                    if cur_len > best_len:
+                        best_s, best_len = cur_s, cur_len
+                else:
+                    cur_len = 0
+            return best_s, best_len
+
+        gs, glen = longest_run({"good"})
+        if glen >= 2:
+            if glen == len(hourly_breakdown):
+                return "All night (ideal conditions)"
+            h1 = _format_hour_12(hourly_breakdown[gs]["hour"])
+            h2 = _format_hour_12((hourly_breakdown[gs + glen - 1]["hour"] + 1) % 24)
+            return f"{h1} – {h2}"
+
+        # 2. If no fully "good" run, check for clear skies limited by wind/dew
+        clear_runs = [i for i, r in enumerate(hourly_breakdown) if r["cloud_pct"] < 25 and r["precip_prob"] < 20]
+        if len(clear_runs) >= 2:
+            reasons = []
+            if wind_s > 25:
+                reasons.append("wind")
+            if spread is not None and spread < 2.5:
+                reasons.append("dew")
+            suffix = f" ({' & '.join(reasons)} limit telescopes)" if reasons else " (marginal seeing)"
+            if len(clear_runs) == len(hourly_breakdown):
+                return f"Clear skies all night{suffix}"
+            h1 = _format_hour_12(hourly_breakdown[clear_runs[0]]["hour"])
+            h2 = _format_hour_12((hourly_breakdown[clear_runs[-1]]["hour"] + 1) % 24)
+            return f"Clear {h1} – {h2}{suffix}"
+
+        # 3. Check partly clear / marginal run
+        ms, mlen = longest_run({"good", "marginal"})
+        if mlen >= 2:
+            h1 = _format_hour_12(hourly_breakdown[ms]["hour"])
+            h2 = _format_hour_12((hourly_breakdown[ms + mlen - 1]["hour"] + 1) % 24)
+            return f"Partly clear {h1} – {h2}"
+
+        return "No clear window tonight (clouds/rain)"
+
+    # Fallback when hourly breakdown isn't provided
+    if cloud_total < 25 and precip < 20:
+        reasons = []
+        if wind_s > 25:
+            reasons.append("wind")
+        if spread is not None and spread < 2.5:
+            reasons.append("dew")
+        if reasons:
+            return f"Clear skies all night ({' & '.join(reasons)} limit telescopes)"
+        return "All night"
+    if cloud_total < 60:
+        return "Partly clear — check hourly gaps"
+    return "No clear window tonight (overcast)"
+
+
+def _compute_score_breakdown(weather: dict, moon_illum: float, moon_alt: float) -> tuple[int, dict]:
     """
-    Improved deterministic fallback scorer on 1–10 scale.
-    Used when Qwen is unreachable or times out.
+    Compute 4 transparent astronomical sub-scores (1–10) and a weakest-link-aware composite score (1–10).
     """
-    cloud  = weather.get("cloud_total") or 50
+    cloud  = weather.get("cloud_total") if weather.get("cloud_total") is not None else 50
+    wind_s = weather.get("wind_surface") or 0
+    wind_u = weather.get("wind_upper") or 0
+    precip = weather.get("precip") or 0
+    humid  = weather.get("humidity") or 50
+    spread = weather.get("dew_spread")   # may be None
+    cirrus = weather.get("cloud_high") or 0
+    vis_km = weather.get("visibility_km")
+
+    # 1. Sky Clarity (Clouds, Cirrus, Rain, Visibility) — Weight 40%
+    sky = 10.0
+    if cloud > 85:   sky -= 8.5
+    elif cloud > 65: sky -= 6.5
+    elif cloud > 45: sky -= 4.5
+    elif cloud > 25: sky -= 2.5
+    elif cloud > 10: sky -= 0.5
+
+    if cirrus > 60 and cloud < 50: sky -= 1.5
+    elif cirrus > 30 and cloud < 50: sky -= 0.7
+
+    if precip > 60:   sky -= 3.0
+    elif precip > 30: sky -= 1.5
+    elif precip > 15: sky -= 0.5
+
+    if vis_km is not None:
+        if vis_km < 5:    sky -= 2.0
+        elif vis_km < 10: sky -= 1.0
+    sky = max(1, min(10, round(sky)))
+    sky_status = "Clear" if sky >= 8 else ("Partly Clear" if sky >= 5 else "Obscured")
+
+    # 2. Atmospheric Stability (Surface Wind + Upper Jet Stream) — Weight 25%
+    atm = 10.0
+    if wind_s > 45:   atm -= 7.0
+    elif wind_s > 30: atm -= 5.0
+    elif wind_s > 20: atm -= 2.5
+    elif wind_s > 12: atm -= 1.0
+
+    if wind_u > 110:  atm -= 3.0
+    elif wind_u > 80: atm -= 2.0
+    elif wind_u > 55: atm -= 1.0
+    atm = max(1, min(10, round(atm)))
+    atm_status = "Calm" if atm >= 8 else ("Turbulent" if atm >= 5 else "Rough")
+
+    # 3. Dew & Moisture Risk (Dew Spread + Humidity) — Weight 20%
+    dew = 10.0
+    if spread is not None:
+        if spread < 1.5:   dew -= 6.5
+        elif spread < 2.5: dew -= 5.0
+        elif spread < 4.0: dew -= 2.5
+        elif spread < 6.0: dew -= 1.0
+
+    if humid > 92:   dew -= 2.5
+    elif humid > 85: dew -= 2.0
+    elif humid > 75: dew -= 0.5
+    dew = max(1, min(10, round(dew)))
+    dew_status = "Dry" if dew >= 8 else ("Moderate" if dew >= 5 else "High Risk")
+
+    # 4. Darkness / Moon Interference (ONLY when Moon is above horizon!) — Weight 15%
+    dark = 10.0
+    if moon_alt > 0:
+        if moon_illum > 85 and moon_alt > 15:   dark -= 5.5
+        elif moon_illum > 65 and moon_alt > 10: dark -= 3.5
+        elif moon_illum > 40 and moon_alt > 10: dark -= 1.5
+        elif moon_illum > 20 and moon_alt > 5:  dark -= 0.5
+    dark = max(1, min(10, round(dark)))
+    dark_status = "Dark" if dark >= 8 else ("Moonlit" if dark >= 5 else "Bright Moon")
+
+    # Weighted composite score
+    raw = 0.40 * sky + 0.25 * atm + 0.20 * dew + 0.15 * dark
+    score = round(raw)
+
+    # Weakest-link ceilings so severe blockers are never masked by other high sub-scores
+    if cloud > 80 or precip > 60:
+        score = min(score, 2 if (cloud > 90 or precip > 70) else 3)
+    elif cloud > 60 or precip > 40:
+        score = min(score, 4)
+
+    if wind_s > 45:
+        score = min(score, 3)
+    elif wind_s > 30 and (spread is not None and spread < 2.5):
+        # Clear sky with both strong wind & high dew risk → MARGINAL (usable naked-eye/sheltered, rough for scopes)
+        score = min(score, 5)
+    elif wind_s > 30 or (spread is not None and spread < 2.0):
+        score = min(score, 6)
+
+    if moon_illum > 80 and moon_alt > 20:
+        score = min(score, 7)
+
+    score = max(1, min(10, score))
+
+    breakdown = {
+        "sky_clarity":  {"score": sky,  "status": sky_status},
+        "atmosphere":   {"score": atm,  "status": atm_status},
+        "dew_moisture": {"score": dew,  "status": dew_status},
+        "darkness":     {"score": dark, "status": dark_status},
+    }
+    return score, breakdown
+
+
+def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, moon_distance_km: int = 384400, visible_targets: list = None, lang: str = "en", hourly_breakdown: list = None) -> dict:
+    """
+    Weighted sub-score deterministic scorer on 1–10 scale.
+    Used both as the baseline anchor for AI and as the fallback when AI is unavailable.
+    """
+    cloud  = weather.get("cloud_total") if weather.get("cloud_total") is not None else 50
     wind_s = weather.get("wind_surface") or 0
     wind_u = weather.get("wind_upper") or 0
     precip = weather.get("precip") or 0
@@ -328,73 +584,38 @@ def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, 
     spread = weather.get("dew_spread")   # may be None
     cirrus = weather.get("cloud_high") or 0
 
-    score = 10
-
-    # Cloud cover — biggest factor
-    if cloud > 80:   score -= 4
-    elif cloud > 50: score -= 2
-    elif cloud > 20: score -= 1
-
-    # Jet stream / upper wind — seeing turbulence
-    if wind_u > 80:   score -= 2
-    elif wind_u > 50: score -= 1
-
-    # Surface wind
-    if wind_s > 40:   score -= 1
-
-    # Rain risk
-    if precip > 50:   score -= 1
-
-    # Dew / fogging risk
-    if spread is not None and spread < 2:  score -= 2
-    elif spread is not None and spread < 4: score -= 1
-
-    # Humidity
-    if humid > 90:    score -= 1
-
-    # High cirrus — kills transparency
-    if cirrus > 50:   score -= 1
-
-    # Moon interference (only counts when moon is above horizon)
-    if moon_illum > 80 and moon_alt > 20: score -= 1
-
-    score = max(1, min(10, score))
+    score, breakdown = _compute_score_breakdown(weather, moon_illum, moon_alt)
 
     labels = {
         10: "Perfect — rare, exceptional night",
-        9:  "Excellent transparency",
+        9:  "Excellent transparency & stability",
         8:  "Very good conditions",
         7:  "Good — solid observing night",
-        6:  "Decent — most targets reachable",
-        5:  "Average — bright objects only",
-        4:  "Below average — limiting",
+        6:  "Decent — minor atmospheric limits",
+        5:  "Marginal — clear sky, rough atmosphere" if cloud < 25 else "Average — bright objects only",
+        4:  "Marginal — limiting conditions",
         3:  "Poor — consider waiting",
         2:  "Very poor conditions",
         1:  "Bad — stay in",
     }
 
     warnings = []
+    if wind_s > 25:
+        warnings.append(f"Strong surface wind ({wind_s:.1f} km/h) — causes telescope vibration & seeing blur")
     if spread is not None and spread < 4:
-        warnings.append(f"Dew risk — spread only {spread:.1f}°C, bring dew heater")
-    if wind_u > 50:
+        warnings.append(f"Dew risk — spread only {spread:.1f}°C ({humid:.0f}% humidity), bring a dew heater")
+    if wind_u > 55:
         warnings.append(f"Jet stream turbulence likely ({wind_u:.0f} km/h at altitude)")
     if cirrus > 30:
-        warnings.append(f"High cirrus clouds ({cirrus:.0f}%) — affects transparency")
+        warnings.append(f"High cirrus clouds ({cirrus:.0f}%) — reduces deep-sky transparency")
     if moon_illum > 60 and moon_alt > 10:
-        warnings.append(f"Moon {moon_illum:.0f}% lit — DSO contrast reduced")
+        warnings.append(f"Moon {moon_illum:.0f}% lit at {moon_alt:.0f}° altitude — DSO contrast reduced")
     if precip > 30:
-        warnings.append(f"Rain chance {precip:.0f}% — watch the sky")
+        warnings.append(f"Rain chance {precip:.0f}% — keep optics covered")
 
-    # Rough best window suggestion
-    if cloud < 30 and precip < 20:
-        best_window = "All night"
-    elif cloud < 60:
-        best_window = "Early evening (8–11 PM)"
-    else:
-        best_window = "No clear window tonight"
+    best_window = _derive_best_window(hourly_breakdown, cloud, precip, wind_s, spread)
 
     # Get phase name from illumination for fact lookup
-    phase_pct = moon_illum / 100
     if moon_illum < 3:
         phase_name = "🌑 New Moon"
     elif moon_illum < 45:
@@ -415,30 +636,48 @@ def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, 
     moon_fact = get_moon_fact(phase_name, moon_illum, moon_distance_km, today=date.today())
 
     explanation_parts = []
+    # Explicitly separate sky clarity from atmospheric/ground limits
     if cloud < 20:
-        explanation_parts.append("Tonight's skies are exceptionally clear, offering excellent transparency.")
+        if wind_s > 25 or (spread is not None and spread < 2.5) or wind_u > 80:
+            explanation_parts.append(f"The sky is clear of clouds ({cloud:.0f}%), so stars are visible to the naked eye and binoculars.")
+        else:
+            explanation_parts.append(f"Tonight's skies are clear of clouds ({cloud:.0f}%), offering strong transparency.")
     elif cloud < 50:
-        explanation_parts.append("Expect partially cloudy skies tonight; some targets might be obscured.")
+        explanation_parts.append(f"Expect partly cloudy skies ({cloud:.0f}% clouds) with breaks between clouds.")
     else:
-        explanation_parts.append("Overcast skies will severely limit visibility and telescope observing tonight.")
-        
-    if precip > 30:
-        explanation_parts.append("High risk of rain/precipitation; keep your equipment covered.")
+        explanation_parts.append(f"Heavy cloud cover ({cloud:.0f}%) will block most astronomical targets tonight.")
+
+    atmo_issues = []
     if wind_s > 25:
-        explanation_parts.append("Breezy surface winds might cause telescope vibrations.")
-    if spread is not None and spread < 3:
-        explanation_parts.append("High dew risk — expect lens condensation tonight.")
-        
+        atmo_issues.append(f"strong surface winds ({wind_s:.1f} km/h) can shake telescopes and blur fine detail")
+    if wind_u > 80:
+        atmo_issues.append(f"fast upper-air jet stream ({wind_u:.0f} km/h) adds atmospheric turbulence")
+    if spread is not None and spread < 2.5:
+        atmo_issues.append(f"a narrow {spread:.1f}°C dew spread ({humid:.0f}% humidity) creates high lens-fogging risk")
+    elif spread is not None and spread < 4.0:
+        atmo_issues.append(f"a {spread:.1f}°C dew spread means optics may fog up later without a dew shield")
+
+    if atmo_issues:
+        explanation_parts.append("However, " + " and ".join(atmo_issues) + ".")
+
+    if precip > 30:
+        explanation_parts.append("High risk of precipitation — keep equipment protected.")
+
     if moon_illum > 60 and moon_alt > 15:
-        explanation_parts.append(f"The bright {moon_illum:.0f}% moon will wash out faint deep-sky targets.")
-        
+        explanation_parts.append(f"The bright {moon_illum:.0f}% moon above the horizon will wash out faint deep-sky targets.")
+
     if score >= 7:
-        explanation_parts.append("Excellent conditions for stargazing and deep-sky astrophotography!")
+        explanation_parts.append("Great conditions for both visual observing and astrophotography.")
     elif score >= 5:
-        explanation_parts.append("Decent night for bright stars, the Moon, and planetary observation.")
+        if cloud < 25 and (wind_s > 25 or (spread is not None and spread < 2.5)):
+            explanation_parts.append("Best suited for naked-eye stargazing, binoculars, or a sheltered setup with a dew heater.")
+        else:
+            explanation_parts.append("Decent night for bright stars, clusters, the Moon, and planets.")
+    elif score == 4:
+        explanation_parts.append("Marginal conditions — stick to quick wide-field or bright-target sessions.")
     else:
-        explanation_parts.append("Poor conditions tonight. Great opportunity to review your gear or read astronomy logs.")
-        
+        explanation_parts.append("Poor conditions tonight. Great opportunity to plan future targets or review your gear.")
+
     explanation = " ".join(explanation_parts)
 
     fallback_message = ""
@@ -532,6 +771,7 @@ def _rule_based_seeing_score(weather: dict, moon_illum: float, moon_alt: float, 
 
     return {
         "score": score,
+        "score_breakdown": breakdown,
         "label": labels[score],
         "explanation": explanation,
         "moon_fact": moon_fact,
@@ -695,10 +935,12 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
     except Exception:
         targets = []
 
+    hourly_breakdown = _compute_hourly_breakdown(hourly, current_hour, count=8)
+
     # ── AI analysis (Qwen3.5-9B) → fallback to rule-based ────────────────────
     if ai_enabled:
         try:
-            analysis = _ai_seeing_analysis(weather_snapshot, moon_illum, moon_alt, targets, window_label, lat=use_lat, lon=use_lon, lang=lang, moon_dist=moon_dist)
+            analysis = _ai_seeing_analysis(weather_snapshot, moon_illum, moon_alt, targets, window_label, lat=use_lat, lon=use_lon, lang=lang, moon_dist=moon_dist, hourly_breakdown=hourly_breakdown)
             if analysis and analysis.get("status") == "processing":
                 return {"status": "processing"}
         except Exception:
@@ -707,9 +949,10 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
         analysis = None
 
     if analysis is None:
-        analysis = _rule_based_seeing_score(weather_snapshot, moon_illum, moon_alt, moon_dist, visible_targets=targets, lang=lang)
+        analysis = _rule_based_seeing_score(weather_snapshot, moon_illum, moon_alt, moon_dist, visible_targets=targets, lang=lang, hourly_breakdown=hourly_breakdown)
 
     score = analysis["score"]
+    score_breakdown = analysis.get("score_breakdown") or _compute_score_breakdown(weather_snapshot, moon_illum, moon_alt)[1]
 
     # Map 1-10 AI score → 1-5 stars for legacy badge compatibility
     stars = max(1, round(score / 2))
@@ -748,6 +991,7 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
         # Core score (1-10) and 5-star display
         "seeing_score":       stars,          # 1-5 for badge/stars UI
         "seeing_score_raw":   score,          # 1-10 for display/tooltip
+        "score_breakdown":    score_breakdown,
         "seeing_label":       seeing_labels_5[stars],
         "seeing_label_ai":    analysis["label"],       # AI's own short label
         "seeing_explanation": analysis["explanation"], # prose for beginners
@@ -774,6 +1018,7 @@ def get_seeing_forecast(lat=None, lon=None, ai_enabled: bool = False, lang: str 
         "week_forecast": week_summary,
         "seeing_arcsec": seeing_arcsec,
         "hourly_clouds": (hourly.get("cloudcover", []) or [])[current_hour:current_hour+24],
+        "hourly_breakdown": hourly_breakdown,
     }
 
     if lang and lang.lower() != "en":

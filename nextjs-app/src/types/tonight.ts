@@ -1,6 +1,28 @@
+export interface ScoreFactor {
+  score: number;
+  status: string;
+}
+
+export interface ScoreBreakdown {
+  sky_clarity: ScoreFactor;
+  atmosphere: ScoreFactor;
+  dew_moisture: ScoreFactor;
+  darkness: ScoreFactor;
+}
+
+export interface HourlyCondition {
+  hour: number;
+  cloud_pct: number;
+  wind_kmh: number;
+  dew_spread: number | null;
+  precip_prob: number;
+  status: "good" | "marginal" | "poor";
+}
+
 export interface SeeingData {
   seeing_score: number;
   seeing_score_raw: number;
+  score_breakdown?: ScoreBreakdown;
   seeing_label: string;
   seeing_explanation: string;
   best_window: string;
@@ -16,6 +38,7 @@ export interface SeeingData {
   ai_powered: boolean;
   moon_fact?: string;
   hourly_clouds?: number[];
+  hourly_breakdown?: HourlyCondition[];
 }
 
 export interface TwilightTimeline {

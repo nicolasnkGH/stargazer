@@ -378,7 +378,20 @@ export default function Header() {
     locale
   );
 
-  const seeing = tonight?.seeing;
+  const [liveSeeing, setLiveSeeing] = useState<typeof tonight extends { seeing?: infer S } | undefined ? S | null : null>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail && detail.seeing_score != null) {
+        setLiveSeeing(detail);
+      }
+    };
+    window.addEventListener("sg-seeing-updated", handler);
+    return () => window.removeEventListener("sg-seeing-updated", handler);
+  }, []);
+
+  const seeing = liveSeeing ?? tonight?.seeing;
   const weatherItems: { text: string; tooltip: string }[] = [];
 
   if (seeing) {
