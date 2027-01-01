@@ -81,17 +81,34 @@ export default function GalleryModal({
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [adminKey, setAdminKey] = useState<string>("");
 
+  // FITS Vault & Privacy Scrubber state
+  const [fitsAccess, setFitsAccess] = useState<"none" | "on_request" | "public">("none");
+  const [fitsUrl, setFitsUrl] = useState<string>("");
+  const [fitsFileId, setFitsFileId] = useState<string | null>(null);
+  const [fitsFilename, setFitsFilename] = useState<string | null>(null);
+  const [fitsGpsScrubbed, setFitsGpsScrubbed] = useState<boolean>(false);
+  const [fitsScrubbedKeys, setFitsScrubbedKeys] = useState<string[]>([]);
+  const [fitsInspecting, setFitsInspecting] = useState<boolean>(false);
+  const [fitsError, setFitsError] = useState<string | null>(null);
+
+  const isOwner = Boolean(adminKey.trim());
+
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("stargazer_admin_key");
-      if (saved) setAdminKey(saved);
-    }
+    const syncKey = () => {
+      if (typeof window !== "undefined") {
+        setAdminKey(localStorage.getItem("stargazer_admin_key") || "");
+      }
+    };
+    syncKey();
+    window.addEventListener("sg-owner-changed", syncKey);
+    return () => window.removeEventListener("sg-owner-changed", syncKey);
   }, []);
 
   const handleAdminKeyChange = (val: string) => {
     setAdminKey(val);
     if (typeof window !== "undefined") {
       localStorage.setItem("stargazer_admin_key", val);
+      window.dispatchEvent(new CustomEvent("sg-owner-changed"));
     }
   };
 
@@ -101,11 +118,20 @@ export default function GalleryModal({
   // Resets and refetches ONLY when the modal is opened/closed
   useEffect(() => {
     if (!open) return;
-    setTab(initialTab);
+    const savedKey = typeof window !== "undefined" ? (localStorage.getItem("stargazer_admin_key") || "") : "";
+    setTab(initialTab === "upload" && savedKey.trim() ? "upload" : "view");
     setForm(EMPTY_FORM);
     setSelectedSoftware(["Siril"]);
     setPreview(null);
     setRawPreview(null);
+    setFitsAccess("none");
+    setFitsUrl("");
+    setFitsFileId(null);
+    setFitsFilename(null);
+    setFitsGpsScrubbed(false);
+    setFitsScrubbedKeys([]);
+    setFitsInspecting(false);
+    setFitsError(null);
     setUploadError(null);
     setUploadNotice(null);
     setReportedIds(new Set());
@@ -189,6 +215,70 @@ export default function GalleryModal({
     }
   }
 
+  async function handleFitsFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    setFitsError(null);
+    if (!file) return;
+    if (!adminKey.trim()) {
+      setFitsError("Unlock Owner Mode with your passkey first to inspect .fits files.");
+      e.target.value = "";
+      return;
+    }
+    setFitsInspecting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${API_BASE}/gallery/fits/inspect`, {
+        method: "POST",
+        headers: { "X-Admin-Key": adminKey.trim() },
+        body: fd,
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail ?? `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setFitsFileId(data.fits_file_id || null);
+      setFitsFilename(data.fits_filename || file.name);
+      setFitsGpsScrubbed(Boolean(data.gps_scrubbed));
+      setFitsScrubbedKeys(Array.isArray(data.scrubbed_keys) ? data.scrubbed_keys : []);
+
+      // Auto-populate form fields from FITS headers
+      if (data.object_name) {
+        setUploadTargetName(data.object_name);
+        const slug = String(data.object_name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        if (slug) setUploadTargetId(slug);
+      }
+      const expParts = typeof data.exposure_details === "string" ? data.exposure_details.split("×").map((s: string) => s.trim()) : [];
+      setForm((f) => ({
+        ...f,
+        equipment: data.equipment || f.equipment,
+        filter: data.filter || f.filter,
+        subframesCount: expParts.length === 2 ? expParts[0] : f.subframesCount,
+        subframeDuration: expParts.length === 2 ? expParts[1] : (expParts.length === 1 && expParts[0] ? expParts[0] : f.subframeDuration),
+        totalIntegration: data.total_integration || f.totalIntegration,
+        gainIso: data.gain_iso || f.gainIso,
+        captureDate: data.capture_date || f.captureDate,
+      }));
+
+      // Auto-fill Before/After raw stretched preview if not already provided
+      if (data.raw_preview_base64 && !rawPreview) {
+        setRawPreview(data.raw_preview_base64);
+      }
+      if (fitsAccess === "none") {
+        setFitsAccess("on_request");
+      }
+    } catch (err) {
+      setFitsError(err instanceof Error ? err.message : "Failed to inspect .fits file.");
+      e.target.value = "";
+    } finally {
+      setFitsInspecting(false);
+    }
+  }
+
   const toggleSoftware = (sw: string) => {
     setSelectedSoftware((prev) =>
       prev.includes(sw) ? prev.filter((s) => s !== sw) : [...prev, sw]
@@ -250,6 +340,11 @@ export default function GalleryModal({
       processing_software: selectedSoftware,
       capture_date: form.captureDate,
       admin_key: adminKey.trim(),
+      fits_access: fitsAccess,
+      fits_url: fitsUrl.trim() || undefined,
+      fits_file_id: fitsFileId || undefined,
+      fits_filename: fitsFilename || undefined,
+      fits_gps_scrubbed: fitsGpsScrubbed,
     };
 
     try {
@@ -286,33 +381,35 @@ export default function GalleryModal({
   return (
     <>
       <Modal open={open} onClose={onClose} title={tab === "upload" ? "Log Astrophotography Capture 🔭" : t("gallery_modal_title", { target: targetName || "Observatory" })}>
-        {/* Navigation Tabs */}
-        <div className="flex gap-1.5 mb-4">
-          <button
-            type="button"
-            onClick={() => setTab("view")}
-            className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              tab === "view"
-                ? "bg-purple-600/30 text-purple-300 border border-purple-500/40 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
-                : "bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10"
-            }`}
-          >
-            <Icon name="image" className="h-3.5 w-3.5" />
-            <span>{t("tab_shared_images")} ({visibleEntries.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("upload")}
-            className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              tab === "upload"
-                ? "bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 shadow-[0_0_15px_rgba(6,182,212,0.2)]"
-                : "bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10"
-            }`}
-          >
-            <Icon name="camera" className="h-3.5 w-3.5" />
-            <span>{t("tab_upload_photo")}</span>
-          </button>
-        </div>
+        {/* Navigation Tabs — Upload tab is strictly Owner-only */}
+        {isOwner && (
+          <div className="flex gap-1.5 mb-4">
+            <button
+              type="button"
+              onClick={() => setTab("view")}
+              className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                tab === "view"
+                  ? "bg-sky-400/20 text-sky-200 border border-sky-300/40"
+                  : "bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10"
+              }`}
+            >
+              <Icon name="image" className="h-3.5 w-3.5" />
+              <span>{t("tab_shared_images")} ({visibleEntries.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("upload")}
+              className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                tab === "upload"
+                  ? "bg-sky-400/20 text-sky-200 border border-sky-300/40"
+                  : "bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10"
+              }`}
+            >
+              <Icon name="camera" className="h-3.5 w-3.5" />
+              <span>{t("tab_upload_photo")}</span>
+            </button>
+          </div>
+        )}
 
         {uploadNotice && (
           <p className="mb-3 rounded-xl border border-green-500/30 bg-green-500/10 px-3.5 py-2.5 text-xs text-green-300">
@@ -330,15 +427,14 @@ export default function GalleryModal({
               <div className="py-10 text-center flex flex-col items-center gap-2">
                 <span className="text-3xl">🔭</span>
                 <p className="text-sm text-zinc-300 font-semibold">{t("no_photos_shared")}</p>
-                <p className="text-xs text-zinc-500 max-w-sm">
-                  Be the first to share an astrophoto or smart-scope live stack of {targetName}!
-                </p>
-                <button
-                  onClick={() => setTab("upload")}
-                  className="mt-2 rounded-xl border border-purple-500/40 bg-purple-600/20 px-4 py-1.5 text-xs font-bold text-purple-300 hover:bg-purple-600/30 transition-all cursor-pointer"
-                >
-                  Upload First Capture ✨
-                </button>
+                {isOwner && (
+                  <button
+                    onClick={() => setTab("upload")}
+                    className="mt-2 rounded-full border border-sky-300/40 bg-sky-400/20 px-4 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-400/30 transition-all cursor-pointer"
+                  >
+                    {t("btn_add_capture_owner")}
+                  </button>
+                )}
               </div>
             )}
 
@@ -353,8 +449,10 @@ export default function GalleryModal({
                   <div className="relative aspect-[4/3] w-full rounded-lg bg-black overflow-hidden flex items-center justify-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={`${API_BASE}/gallery/image/${entry.id}`}
+                      src={`${API_BASE}/gallery/image/${entry.id}?w=480`}
                       alt={entry.target_name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
 
@@ -488,6 +586,85 @@ export default function GalleryModal({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Optional .FITS Stack Dropzone + GPS Privacy Scrubber + 3-Way Toggle */}
+            <div className="rounded-2xl border border-white/[0.12] bg-white/[0.03] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-sky-200 flex items-center gap-1.5">
+                  <Icon name="database" className="h-3.5 w-3.5 text-sky-300" />
+                  <span>{t("fits_dropzone_title")}</span>
+                </label>
+                {fitsGpsScrubbed && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-2.5 py-0.5 text-[0.65rem] font-mono text-emerald-300">
+                    ✓ {t("fits_gps_scrubbed")}
+                    {fitsScrubbedKeys.length > 0 ? ` (${fitsScrubbedKeys.length})` : ""}
+                  </span>
+                )}
+              </div>
+
+              <input
+                type="file"
+                accept=".fits,.fit,.fts"
+                disabled={fitsInspecting}
+                onChange={handleFitsFileChange}
+                className="w-full rounded-xl border border-dashed border-sky-400/30 bg-slate-950/60 p-2 text-xs text-zinc-300 file:mr-2 file:rounded-lg file:border-0 file:bg-sky-400/20 file:px-2.5 file:py-1 file:text-xs file:text-sky-200 disabled:opacity-50"
+              />
+              {fitsInspecting && (
+                <p className="text-[0.7rem] text-sky-300 font-mono animate-pulse">
+                  {t("fits_inspecting")}
+                </p>
+              )}
+              {fitsFilename && !fitsInspecting && (
+                <p className="text-[0.68rem] text-zinc-400 font-mono truncate">
+                  {fitsFilename}
+                </p>
+              )}
+              {fitsError && <p className="text-[0.7rem] text-rose-400">{fitsError}</p>}
+
+              {/* 3-Way Per-Capture FITS Access Toggle */}
+              <div className="space-y-1.5">
+                <span className="text-[0.68rem] font-semibold text-zinc-400 block">
+                  {t("fits_access_label")}
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "none", labelKey: "fits_access_none" },
+                      { id: "on_request", labelKey: "fits_access_on_request" },
+                      { id: "public", labelKey: "fits_access_public" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFitsAccess(opt.id)}
+                      className={`rounded-xl px-2.5 py-1.5 text-[0.7rem] font-semibold transition-all cursor-pointer border ${
+                        fitsAccess === opt.id
+                          ? "bg-sky-400/20 text-sky-100 border-sky-300/50"
+                          : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-zinc-200"
+                      }`}
+                    >
+                      {t(opt.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {fitsAccess === "public" && (
+                <div className="space-y-1">
+                  <label className="text-[0.68rem] text-zinc-400 block">
+                    {t("fits_drive_url_label")}
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://drive.google.com/file/d/..."
+                    value={fitsUrl}
+                    onChange={(e) => setFitsUrl(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-sky-400/50 font-mono"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Equipment Selection */}

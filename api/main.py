@@ -671,8 +671,10 @@ from engine.gallery import (
     add_gallery_comment,
     delete_gallery_comment
 )
+from engine.fits_vault import inspect_and_scrub_fits, get_scrubbed_fits_path
 import base64
-from fastapi import Response
+from fastapi import Response, UploadFile, File
+from fastapi.responses import FileResponse, RedirectResponse
 
 class GalleryUploadRequest(BaseModel):
     target_id: str
@@ -692,7 +694,49 @@ class GalleryUploadRequest(BaseModel):
     filter: Optional[str] = None
     processing_software: Optional[Union[List[str], str]] = None
     capture_date: Optional[str] = None
+    fits_access: Optional[str] = "none"
+    fits_url: Optional[str] = ""
+    fits_file_id: Optional[str] = ""
+    fits_filename: Optional[str] = ""
+    fits_gps_scrubbed: Optional[bool] = False
     admin_key: Optional[str] = None
+
+@app.post("/api/gallery/fits/inspect")
+async def inspect_fits_upload(
+    file: UploadFile = File(...),
+    x_admin_key: Optional[str] = Header(None, alias="X-Admin-Key")
+):
+    provided_key = (x_admin_key or "").strip()
+    if not secrets.compare_digest(provided_key, STARGAZER_ADMIN_KEY):
+        raise HTTPException(status_code=403, detail="Owner passkey required for FITS uploads.")
+    fname = (file.filename or "capture.fits").lower()
+    if not (fname.endswith(".fits") or fname.endswith(".fit") or fname.endswith(".fts")):
+        raise HTTPException(status_code=400, detail="Only .fits / .fit / .fts files are supported.")
+    raw = await file.read()
+    if len(raw) > 120 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="FITS file exceeds 120 MB limit.")
+    try:
+        return inspect_and_scrub_fits(raw, filename=file.filename or "capture.fits")
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"FITS inspection failed: {e}")
+
+@app.get("/api/gallery/image/{entry_id}/fits")
+def download_gallery_fits(entry_id: int):
+    entries = get_gallery_entries()
+    entry = next((e for e in entries if e["id"] == entry_id), None)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Capture not found")
+    if entry.get("fits_access") != "public":
+        raise HTTPException(status_code=403, detail="FITS file is not public for this capture")
+    if entry.get("fits_url"):
+        return RedirectResponse(url=entry["fits_url"])
+    path = get_scrubbed_fits_path(entry.get("fits_file_id", ""))
+    if not path:
+        raise HTTPException(status_code=404, detail="FITS file not found")
+    dl_name = entry.get("fits_filename") or f"{entry.get('target_id', 'capture')}.fits"
+    return FileResponse(path, media_type="application/fits", filename=dl_name)
 
 @app.post("/api/gallery")
 def upload_to_gallery(
@@ -723,7 +767,12 @@ def upload_to_gallery(
             gain_iso=req.gain_iso or "",
             filter_used=req.filter or "",
             processing_software=req.processing_software or [],
-            capture_date=req.capture_date or ""
+            capture_date=req.capture_date or "",
+            fits_access=req.fits_access or "none",
+            fits_url=req.fits_url or "",
+            fits_file_id=req.fits_file_id or "",
+            fits_filename=req.fits_filename or "",
+            fits_gps_scrubbed=bool(req.fits_gps_scrubbed),
         )
         return {"status": "ok", "entry": entry}
     except ValueError as ve:
@@ -739,8 +788,25 @@ def list_gallery(target_id: Optional[str] = None):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 @app.get("/api/gallery/image/{entry_id}")
-def get_image(entry_id: int):
+def get_image(entry_id: int, w: Optional[int] = None):
+    cache_headers = {"Cache-Control": "public, max-age=31536000, immutable"}
     try:
+        # Snap requested width to a small set of cached presets to prevent cache-busting DoS
+        target_w = None
+        if w is not None and w > 0:
+            for preset in (320, 480, 900, 1200):
+                if w <= preset:
+                    target_w = preset
+                    break
+
+        if target_w is not None:
+            from engine.gallery import db_dir
+            thumb_dir = os.path.join(db_dir, "thumbs")
+            thumb_path = os.path.join(thumb_dir, f"{entry_id}_{target_w}.webp")
+            if os.path.exists(thumb_path):
+                with open(thumb_path, "rb") as f:
+                    return Response(content=f.read(), media_type="image/webp", headers=cache_headers)
+
         data = get_gallery_image(entry_id)
         if not data:
             raise HTTPException(status_code=404, detail="Image not found")
@@ -749,7 +815,24 @@ def get_image(entry_id: int):
         data = data.strip()
         data += "=" * ((4 - len(data) % 4) % 4)
         image_bytes = base64.b64decode(data)
-        return Response(content=image_bytes, media_type="image/jpeg")
+
+        if target_w is not None:
+            try:
+                import io
+                from PIL import Image
+                img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                img.thumbnail((target_w, target_w), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                img.save(out, format="WEBP", quality=82, method=4)
+                webp_bytes = out.getvalue()
+                os.makedirs(thumb_dir, exist_ok=True)
+                with open(thumb_path, "wb") as f:
+                    f.write(webp_bytes)
+                return Response(content=webp_bytes, media_type="image/webp", headers=cache_headers)
+            except Exception as resize_err:
+                print(f"Thumbnail resize failed for {entry_id}: {resize_err}")
+
+        return Response(content=image_bytes, media_type="image/jpeg", headers=cache_headers)
     except HTTPException:
         raise
     except Exception as e:
@@ -766,7 +849,11 @@ def get_raw_image(entry_id: int):
         data = data.strip()
         data += "=" * ((4 - len(data) % 4) % 4)
         image_bytes = base64.b64decode(data)
-        return Response(content=image_bytes, media_type="image/jpeg")
+        return Response(
+            content=image_bytes,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
     except HTTPException:
         raise
     except Exception as e:

@@ -14,7 +14,7 @@ const PLANET_NAMES: Record<string, { pt: string; es: string }> = {
 };
 
 const MIN_SCOPE_MAP: Record<string, { pt: string; es: string }> = {
-  "70mm Scope / Seestar": { pt: "Telescópio 70mm / Seestar", es: "Telescopio 70mm / Seestar" },
+  "70mm Scope / DWARF 3": { pt: "Telescópio 70mm / DWARF 3", es: "Telescopio 70mm / DWARF 3" },
   "60mm Scope / Binoculars": { pt: "Telescópio 60mm / Binóculos", es: "Telescopio 60mm / Binoculares" },
   "90mm+ Scope": { pt: "Telescópio 90mm+", es: "Telescopio 90mm+" },
   "Binoculars / Any Scope": { pt: "Binóculos / Qualquer Telescópio", es: "Binoculares / Cualquier Telescopio" },

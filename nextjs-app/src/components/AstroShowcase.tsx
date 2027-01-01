@@ -40,8 +40,26 @@ export default function AstroShowcase() {
   // Lightbox selection
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  // Upload modal trigger
+  // Upload modal trigger & owner auth state
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+
+  useEffect(() => {
+    const syncOwner = () => {
+      try {
+        setIsOwner(Boolean(localStorage.getItem("stargazer_admin_key")?.trim()));
+      } catch {
+        setIsOwner(false);
+      }
+    };
+    syncOwner();
+    window.addEventListener("sg-owner-changed", syncOwner);
+    window.addEventListener("storage", syncOwner);
+    return () => {
+      window.removeEventListener("sg-owner-changed", syncOwner);
+      window.removeEventListener("storage", syncOwner);
+    };
+  }, []);
 
   useEffect(() => {
     const handleShowcaseNav = (e: Event) => {
@@ -145,14 +163,16 @@ export default function AstroShowcase() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setUploadModalOpen(true)}
-              className="flex items-center gap-2 rounded-full bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/45 px-4 py-2 text-xs font-semibold text-sky-100 transition-all cursor-pointer active:scale-95"
-            >
-              <Icon name="lock" className="h-3.5 w-3.5 text-sky-300" />
-              <span>{t("btn_add_capture_owner")}</span>
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setUploadModalOpen(true)}
+                className="flex items-center gap-2 rounded-full bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/45 px-4 py-2 text-xs font-semibold text-sky-100 transition-all cursor-pointer active:scale-95"
+              >
+                <Icon name="lock" className="h-3.5 w-3.5 text-sky-300" />
+                <span>{t("btn_add_capture_owner")}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -222,19 +242,21 @@ export default function AstroShowcase() {
           <Icon name="camera" className="h-8 w-8 text-zinc-400" />
           <h3 className="text-base font-semibold text-white">{t("showcase_empty_title")}</h3>
           <p className="text-xs text-zinc-400 max-w-md">{t("showcase_empty_desc")}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setTypeFilter("all");
-              setEquipFilter("all");
-              setSearchQuery("");
-              setUploadModalOpen(true);
-            }}
-            className="mt-2 flex items-center gap-2 rounded-full bg-white text-slate-950 hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-all cursor-pointer"
-          >
-            <Icon name="lock" className="h-3.5 w-3.5 text-slate-700" />
-            <span>{t("btn_add_capture_owner")}</span>
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                setTypeFilter("all");
+                setEquipFilter("all");
+                setSearchQuery("");
+                setUploadModalOpen(true);
+              }}
+              className="mt-2 flex items-center gap-2 rounded-full bg-white text-slate-950 hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-all cursor-pointer"
+            >
+              <Icon name="lock" className="h-3.5 w-3.5 text-slate-700" />
+              <span>{t("btn_add_capture_owner")}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -251,9 +273,10 @@ export default function AstroShowcase() {
               <div className="relative aspect-square w-full bg-black overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`${API_BASE}/gallery/image/${entry.id}`}
+                  src={`${API_BASE}/gallery/image/${entry.id}?w=480`}
                   alt={entry.target_name}
                   loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
 
@@ -299,9 +322,10 @@ export default function AstroShowcase() {
               <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl overflow-hidden bg-black flex-shrink-0 border border-white/10">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`${API_BASE}/gallery/image/${entry.id}`}
+                  src={`${API_BASE}/gallery/image/${entry.id}?w=320`}
                   alt={entry.target_name}
                   loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               </div>

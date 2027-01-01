@@ -104,7 +104,7 @@ const PLANET_SIM_DATA: Record<
   jupiter: {
     simImg: "/textures/planets_sim/jupiter_sim.jpg",
     expectNote: "Cloud belts & 4 Galilean Moons (Io, Europa, Ganymede, Callisto) clearly visible in 70mm+ scope.",
-    minScope: "70mm Scope / Seestar",
+    minScope: "70mm Scope / DWARF 3",
     approxRaDec: { ra: 105.0, dec: 22.0 },
   },
   saturn: {

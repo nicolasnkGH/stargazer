@@ -564,21 +564,54 @@ export default function AstroLightbox({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={toggleComments}
-              className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer select-none self-start sm:self-auto ${
-                showComments
-                  ? "bg-cyan-500/20 border border-cyan-400 text-cyan-200 shadow-[0_0_15px_rgba(6,182,212,0.3)]"
-                  : "bg-slate-900 border border-white/10 text-zinc-300 hover:border-cyan-400/50 hover:text-white"
-              }`}
-            >
-              <span>💬 Comments</span>
-              <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.2 text-[0.65rem] font-mono text-cyan-300">
-                {comments.length}
-              </span>
-              <span className="text-[0.65rem] font-mono">{showComments ? "▲" : "▼"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {entry.fits_access === "public" && (entry.fits_url || entry.fits_file_id) && (
+                <a
+                  href={`${API_BASE}/gallery/image/${entry.id}/fits`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400/20 border border-sky-300/45 px-3 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-400/30 transition-all"
+                  title="CC BY-NC 4.0 · GPS Scrubbed"
+                >
+                  <Icon name="database" className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Download .FITS</span>
+                  {entry.fits_gps_scrubbed && (
+                    <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.2 text-[0.6rem] font-mono text-emerald-300">
+                      GPS Clean
+                    </span>
+                  )}
+                </a>
+              )}
+
+              {entry.fits_access === "on_request" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showComments) toggleComments();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] border border-white/15 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-sky-300/45 hover:text-white transition-all cursor-pointer"
+                >
+                  <Icon name="lock" className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Request .FITS</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleComments}
+                className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer select-none ${
+                  showComments
+                    ? "bg-cyan-500/20 border border-cyan-400 text-cyan-200 shadow-[0_0_15px_rgba(6,182,212,0.3)]"
+                    : "bg-slate-900 border border-white/10 text-zinc-300 hover:border-cyan-400/50 hover:text-white"
+                }`}
+              >
+                <span>💬 Comments</span>
+                <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.2 text-[0.65rem] font-mono text-cyan-300">
+                  {comments.length}
+                </span>
+                <span className="text-[0.65rem] font-mono">{showComments ? "▲" : "▼"}</span>
+              </button>
+            </div>
           </div>
 
           {/* Expandable Comments Drawer */}

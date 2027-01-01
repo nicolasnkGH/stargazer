@@ -94,7 +94,12 @@ def add_gallery_entry(
     filter_used: str = "",
     processing_software: list = None,
     capture_date: str = "",
-    notes: str = ""
+    notes: str = "",
+    fits_access: str = "none",
+    fits_url: str = "",
+    fits_file_id: str = "",
+    fits_filename: str = "",
+    fits_gps_scrubbed: bool = False,
 ) -> dict:
     # Per Refinement 2: Only moderate primary processed image to avoid false rejection of faint unstretched FITS previews
     is_safe, reason = moderate_image(image_base64)
@@ -123,6 +128,8 @@ def add_gallery_entry(
     elif isinstance(processing_software, str) and processing_software.strip():
         software_list = [s.strip() for s in processing_software.split(",") if s.strip()]
 
+    clean_fits_access = fits_access if fits_access in ("none", "on_request", "public") else "none"
+
     entry = {
         "id": new_id,
         "target_id": target_id,
@@ -142,6 +149,11 @@ def add_gallery_entry(
         "capture_date": capture_date or created_at.split(" ")[0],
         "created_at": created_at,
         "has_raw_preview": has_raw,
+        "fits_access": clean_fits_access,
+        "fits_url": fits_url.strip() if fits_url else "",
+        "fits_file_id": fits_file_id.strip() if fits_file_id else "",
+        "fits_filename": fits_filename.strip() if fits_filename else "",
+        "fits_gps_scrubbed": bool(fits_gps_scrubbed),
         "reported": 0,
         "comments": []
     }

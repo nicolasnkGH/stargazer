@@ -66,7 +66,11 @@ export default function AiTargets({
   const rawWindow = seeingData?.best_window;
   const isNoWindow = !rawWindow || ["none", "null", "n/a"].includes(rawWindow.toLowerCase().trim());
   const bestWindow = isNoWindow
-    ? (locale === "pt" ? "Sem janela clara hoje" : locale === "es" ? "Sin ventana clara hoy" : "No clear window tonight")
+    ? !seeingData
+      ? (locale === "pt" ? "Calculando janela…" : locale === "es" ? "Calculando ventana…" : "Calculating window…")
+      : (seeingData.score ?? 0) >= 6
+      ? (locale === "pt" ? "Céu limpo esta noite" : locale === "es" ? "Cielo despejado esta noche" : "Clear skies tonight")
+      : (locale === "pt" ? "Sem janela clara hoje" : locale === "es" ? "Sin ventana clara hoy" : "No clear window tonight")
     : rawWindow;
 
   const viewingPicks: ViewingPicksByMode | undefined = seeingData?.viewing_picks;

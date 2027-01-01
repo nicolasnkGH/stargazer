@@ -325,7 +325,27 @@ export default function Header() {
   const [isMetric, setIsMetric] = useState(true);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [dataSettingsOpen, setDataSettingsOpen] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
+  const [ownerKeyInput, setOwnerKeyInput] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncOwner = () => {
+      try {
+        setIsOwner(Boolean(localStorage.getItem("stargazer_admin_key")?.trim()));
+      } catch {
+        setIsOwner(false);
+      }
+    };
+    syncOwner();
+    window.addEventListener("sg-owner-changed", syncOwner);
+    window.addEventListener("storage", syncOwner);
+    return () => {
+      window.removeEventListener("sg-owner-changed", syncOwner);
+      window.removeEventListener("storage", syncOwner);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -764,6 +784,30 @@ export default function Header() {
                     <Icon name="database" className="h-3.5 w-3.5 text-zinc-400" />
                     <span>{t("data_offline_settings")}</span>
                   </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (isOwner) {
+                        try {
+                          localStorage.removeItem("stargazer_admin_key");
+                        } catch {}
+                        setIsOwner(false);
+                        window.dispatchEvent(new CustomEvent("sg-owner-changed"));
+                      } else {
+                        setOwnerKeyInput("");
+                        setOwnerModalOpen(true);
+                      }
+                    }}
+                    className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon name="lock" className={`h-3.5 w-3.5 ${isOwner ? "text-emerald-400" : "text-zinc-400"}`} />
+                      <span>{isOwner ? t("owner_mode_lock") : t("owner_mode_unlock")}</span>
+                    </span>
+                    {isOwner && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    )}
+                  </button>
                 </div>
 
                 <div className="border-t border-white/[0.08] pt-2 my-1 px-3">
@@ -875,6 +919,57 @@ export default function Header() {
         </Modal>
       )}
       {dataSettingsOpen && <DataSettingsModal open={dataSettingsOpen} onClose={() => setDataSettingsOpen(false)} />}
+      {ownerModalOpen && (
+        <Modal
+          open={ownerModalOpen}
+          title={t("owner_mode_title")}
+          onClose={() => setOwnerModalOpen(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = ownerKeyInput.trim();
+              if (!trimmed) return;
+              try {
+                localStorage.setItem("stargazer_admin_key", trimmed);
+              } catch {}
+              setIsOwner(true);
+              window.dispatchEvent(new CustomEvent("sg-owner-changed"));
+              setOwnerModalOpen(false);
+            }}
+            className="space-y-3 text-xs"
+          >
+            <p className="text-zinc-400 leading-relaxed">
+              {t("owner_mode_desc")}
+            </p>
+            <input
+              type="password"
+              autoFocus
+              required
+              autoComplete="off"
+              placeholder={t("ph_enter_passkey")}
+              value={ownerKeyInput}
+              onChange={(e) => setOwnerKeyInput(e.target.value)}
+              className="w-full rounded-xl border border-white/15 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-sky-400/60 font-mono"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setOwnerModalOpen(false)}
+                className="rounded-full border border-white/10 bg-white/[0.05] px-4 py-1.5 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
+              >
+                {t("tour_prompt_close")}
+              </button>
+              <button
+                type="submit"
+                className="rounded-full bg-sky-400/25 border border-sky-300/50 px-4 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-400/35 cursor-pointer"
+              >
+                {t("owner_mode_unlock")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </header>
   );
 }

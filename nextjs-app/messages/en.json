@@ -939,5 +939,17 @@
   "comments_community_title": "Community Notes & Discussion",
   "comments_leave_feedback": "Ask a question or share processing feedback",
   "comments_no_comments": "No comments yet. Be the first to leave feedback or ask about capture settings!",
-  "comments_post_btn": "Post 💬"
+  "comments_post_btn": "Post 💬",
+  "owner_mode_title": "Observatory Owner Mode",
+  "owner_mode_desc": "Enter your observatory passkey to unlock capture uploads and .FITS vault controls on this device.",
+  "owner_mode_unlock": "Owner Mode",
+  "owner_mode_lock": "Lock Owner Mode",
+  "fits_dropzone_title": "Raw .FITS Stack (Optional — Auto-Extracts & Scrubs GPS)",
+  "fits_gps_scrubbed": "GPS Scrubbed",
+  "fits_inspecting": "Reading FITS headers & scrubbing GPS coordinates...",
+  "fits_access_label": ".FITS Data Sharing",
+  "fits_access_none": "Image Only",
+  "fits_access_on_request": "On Request",
+  "fits_access_public": "Public .FITS",
+  "fits_drive_url_label": "Google Drive .FITS Link (optional override for StarGazer-Vault/fits/)"
 }

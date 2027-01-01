@@ -52,7 +52,7 @@ export default function TargetThumbnailStrip({
             <div className="relative aspect-[4/3] w-full bg-black overflow-hidden flex items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`${API_BASE}/gallery/image/${entry.id}`}
+                src={`${API_BASE}/gallery/image/${entry.id}?w=320`}
                 alt={entry.target_name}
                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
               />

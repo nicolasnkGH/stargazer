@@ -170,21 +170,23 @@ METEOR_SHOWERS = [
 
 def get_weekly_report(lat=None, lon=None) -> dict:
     now = now_local(lat=lat, lon=lon)
+    seeing_data = get_seeing_forecast(lat=lat, lon=lon)
+    week_fc = seeing_data.get("week_forecast", [{} for _ in range(7)])
     days = []
     for i in range(7):
         d = (now + timedelta(days=i)).date()
         moon = get_moon_info(datetime(d.year, d.month, d.day, 22, 0, tzinfo=_get_tz(lat, lon)), lat=lat, lon=lon)
-        seeing_data = get_seeing_forecast(lat=lat, lon=lon)
-        weather_day = seeing_data.get("week_forecast", [{} for _ in range(7)])[i] if i < 7 else {}
+        weather_day = week_fc[i] if i < len(week_fc) else {}
 
-        # Check for meteor showers
-        showers_today = [s for s in METEOR_SHOWERS
-                         if s["peak"][0] == d.month and abs(s["peak"][1] - d.day) <= 2]
-
+        # Check for meteor showers (exact peak day vs ±1 day active)
         highlights = []
-        if showers_today:
-            for s in showers_today:
-                highlights.append(f"☄️ {s['name']} peak! ZHR~{s['zhr']}/hr")
+        for s in METEOR_SHOWERS:
+            if s["peak"][0] == d.month:
+                diff = abs(s["peak"][1] - d.day)
+                if diff == 0:
+                    highlights.append(f"☄️ {s['name']} peak! ZHR~{s['zhr']}/hr")
+                elif diff == 1:
+                    highlights.append(f"☄️ {s['name']} active (ZHR~{s['zhr']}/hr)")
         if moon["illumination_pct"] < 5:
             highlights.append("🌑 New Moon — prime DSO night!")
         if moon["illumination_pct"] > 95:

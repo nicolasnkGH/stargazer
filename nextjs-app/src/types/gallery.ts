@@ -25,6 +25,11 @@ export interface GalleryEntry {
   filter?: string;
   processing_software?: string[];
   capture_date?: string;
+  fits_access?: "none" | "on_request" | "public";
+  fits_url?: string;
+  fits_file_id?: string;
+  fits_filename?: string;
+  fits_gps_scrubbed?: boolean;
   comments?: GalleryComment[];
 }
 
@@ -48,6 +53,11 @@ export interface GalleryUploadPayload {
   filter?: string;
   processing_software?: string[];
   capture_date?: string;
+  fits_access?: "none" | "on_request" | "public";
+  fits_url?: string;
+  fits_file_id?: string;
+  fits_filename?: string;
+  fits_gps_scrubbed?: boolean;
   admin_key?: string;
 }
 

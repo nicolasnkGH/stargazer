@@ -1,8 +1,9 @@
 import { proxyImage, proxyRequest } from "@/lib/api-proxy";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return proxyImage(`/api/gallery/image/${id}`, "");
+  const search = new URL(request.url).search;
+  return proxyImage(`/api/gallery/image/${id}`, search);
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {

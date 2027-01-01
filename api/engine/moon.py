@@ -21,12 +21,13 @@ _MEAN_MOON_DIST_KM = 384400.0
 _MOON_RADIUS_KM = 1737.4
 
 
-def _moon_cache_key(lat, lon):
-    return (round(lat or 0, 2), round(lon or 0, 2))
+def _moon_cache_key(lat, lon, dt: Optional[datetime] = None):
+    dt_key = dt.strftime("%Y-%m-%d-%H") if dt else "now"
+    return (round(lat or 0, 2), round(lon or 0, 2), dt_key)
 
 
 def get_moon_info(dt: Optional[datetime] = None, lat=None, lon=None) -> dict:
-    key = _moon_cache_key(lat, lon)
+    key = _moon_cache_key(lat, lon, dt)
     now_mono = _time.monotonic()
     cached = _moon_cache.get(key)
     if cached and now_mono - cached["ts"] < _MOON_TTL:

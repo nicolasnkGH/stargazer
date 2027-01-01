@@ -31,7 +31,7 @@ export default function LiquidGlassHero() {
     if (slides.length <= 1 || isPaused) return;
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 7000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [slides.length, isPaused]);
 
@@ -59,15 +59,29 @@ export default function LiquidGlassHero() {
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
       >
-        <div className="relative h-56 sm:h-[290px] lg:h-[330px] w-full select-none overflow-hidden bg-slate-950">
+        <div className="relative h-60 sm:h-[310px] lg:h-[360px] w-full select-none overflow-hidden bg-black">
           {featured ? (
             <>
+              {/* Soft ambient color backdrop (tiny 320px WebP, blurred) so widescreen frame glows naturally */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                key={`bg-${featured.id}`}
+                src={`${API_BASE}/gallery/image/${featured.id}?w=320`}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover object-center blur-3xl scale-125 opacity-35 pointer-events-none transition-opacity duration-700"
+              />
+              {/* Crisp foreground capture with soft radial edge feathering (eliminates vertical letterboxing seams) */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 key={`main-${featured.id}`}
-                src={`${API_BASE}/gallery/image/${featured.id}`}
+                src={`${API_BASE}/gallery/image/${featured.id}?w=1200`}
                 alt={featured.target_name}
-                className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500"
+                style={{
+                  maskImage: "radial-gradient(circle, black 48%, transparent 90%)",
+                  WebkitMaskImage: "radial-gradient(circle, black 48%, transparent 90%)",
+                }}
+                className="absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-500"
               />
 
               {featured.has_raw_preview && (
@@ -81,7 +95,7 @@ export default function LiquidGlassHero() {
                       key={`raw-${featured.id}`}
                       src={`${API_BASE}/gallery/image/${featured.id}/raw`}
                       alt={`${featured.target_name} raw linear`}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
                   <span className="absolute top-3.5 left-4 z-20 bg-slate-950/80 border border-white/15 backdrop-blur-md rounded-full px-3 py-1 text-[0.65rem] font-mono tracking-wide text-zinc-200">
@@ -189,7 +203,7 @@ export default function LiquidGlassHero() {
                       onClick={() => setActiveIndex(i)}
                       aria-label={`View slide ${i + 1}: ${s.target_name}`}
                       className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                        i === safeIndex ? "w-5 bg-white" : "w-1.5 bg-white/35 hover:bg-white/70"
+                        i === safeIndex ? "w-5 bg-white/95" : "w-1.5 bg-white/20 hover:bg-white/55"
                       }`}
                     />
                   ))}

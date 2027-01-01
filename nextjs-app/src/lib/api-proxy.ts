@@ -70,8 +70,15 @@ export async function proxyImage(path: string, search: string) {
       return Response.json({ error: "Not found" }, { status: res.status });
     }
     const contentType = res.headers.get("content-type") ?? "image/jpeg";
+    const cacheControl = res.headers.get("cache-control") ?? "public, max-age=86400";
     const buffer = await res.arrayBuffer();
-    return new Response(buffer, { status: 200, headers: { "Content-Type": contentType } });
+    return new Response(buffer, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": cacheControl,
+      },
+    });
   } catch {
     return Response.json({ error: `Failed to fetch ${path}` }, { status: 502 });
   }

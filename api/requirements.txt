@@ -10,3 +10,6 @@ redis==5.0.3
 gunicorn==22.0.0
 pywebpush==2.3.0
 apscheduler==3.11.3
+astropy>=6.0.0
+Pillow>=10.0.0
+python-multipart>=0.0.9

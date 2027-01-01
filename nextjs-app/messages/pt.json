@@ -939,5 +939,17 @@
   "comments_community_title": "Notas da Comunidade e Discussão",
   "comments_leave_feedback": "Faça uma pergunta ou compartilhe dicas de processamento",
   "comments_no_comments": "Nenhum comentário ainda. Seja o primeiro a deixar seu feedback ou perguntar sobre os parâmetros de captura!",
-  "comments_post_btn": "Publicar 💬"
+  "comments_post_btn": "Publicar 💬",
+  "owner_mode_title": "Modo Proprietário do Observatório",
+  "owner_mode_desc": "Digite sua chave de acesso para liberar uploads de capturas e controles do cofre .FITS neste dispositivo.",
+  "owner_mode_unlock": "Modo Proprietário",
+  "owner_mode_lock": "Bloquear Modo Proprietário",
+  "fits_dropzone_title": "Stack .FITS Bruto (Opcional — Extrai Metadados e Remove GPS)",
+  "fits_gps_scrubbed": "GPS Removido",
+  "fits_inspecting": "Lendo cabeçalhos FITS e removendo coordenadas GPS...",
+  "fits_access_label": "Compartilhamento de Dados .FITS",
+  "fits_access_none": "Somente Imagem",
+  "fits_access_on_request": "Sob Solicitação",
+  "fits_access_public": ".FITS Público",
+  "fits_drive_url_label": "Link .FITS do Google Drive (opcional para StarGazer-Vault/fits/)"
 }
