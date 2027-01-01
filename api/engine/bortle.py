@@ -339,14 +339,29 @@ def get_bortle_class(lat: float, lon: float) -> int:
     """
     Return Bortle class (1-9) for given coordinates.
 
-    Tries Nominatim settlement-type lookup first (most accurate, free),
-    then falls back to distance-weighted reference-point interpolation.
+    Checks verified observatory / reference pins within 25 km first (e.g. Mauna Kea = Bortle 1),
+    then tries Nominatim settlement-type lookup, then falls back to reference interpolation.
     Results are cached for 24 hours.
     """
-    cache_key = f"bortle_{round(lat, 2)}_{round(lon, 2)}"
+    cache_key = f"bortle_v2_{round(lat, 2)}_{round(lon, 2)}"
     cached = get_cache(cache_key)
     if cached is not None:
         return int(cached)
+
+    # 0. Exact / nearby verified reference pin (prevents coarse Nominatim county=3 overriding Mauna Kea=1)
+    nearest_dist = 999999.0
+    nearest_bortle = None
+    for _name, r_lat, r_lon, r_bortle in _REFERENCE_POINTS:
+        d = _haversine_km(lat, lon, r_lat, r_lon)
+        if d < nearest_dist:
+            nearest_dist = d
+            nearest_bortle = r_bortle
+
+    if nearest_bortle is not None and nearest_dist <= 25.0:
+        bortle = int(nearest_bortle)
+        logger.info(f"Bortle exact reference match ({nearest_dist:.1f} km): {bortle} at ({lat:.2f}, {lon:.2f})")
+        set_cache(cache_key, bortle, ttl_seconds=86400)
+        return bortle
 
     # Primary: Nominatim settlement type
     bortle = _fetch_bortle_from_nominatim(lat, lon)

@@ -79,8 +79,10 @@ function Moon3DWidget({ illumination_pct, phase_name }: { illumination_pct: numb
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
     renderer.setSize(w, h);
-    // Limit pixel ratio to 1.25 to save 60% memory bandwidth on Retina displays
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     renderer.domElement.setAttribute("data-transparent", "true");
     renderer.domElement.style.backgroundColor = "transparent";
@@ -111,12 +113,14 @@ function Moon3DWidget({ illumination_pct, phase_name }: { illumination_pct: numb
 
     const geo = new THREE.SphereGeometry(1, 48, 48);
     const texLoader = new THREE.TextureLoader();
+    const moonTex = texLoader.load("/textures/moon_texture.webp");
+    moonTex.colorSpace = THREE.SRGBColorSpace;
 
     const mat = new THREE.MeshStandardMaterial({
-      map: texLoader.load("/textures/moon_texture.webp"),
+      map: moonTex,
       bumpMap: new THREE.CanvasTexture(makePlanetBump("moon")),
       bumpScale: 0.02,
-      roughness: 0.92,
+      roughness: 0.9,
       metalness: 0.02,
     });
 
@@ -206,7 +210,15 @@ function useMoonFact(fresh: string | undefined) {
 
 export default function MoonCard({ moon, moonFact }: { moon: MoonData | null; moonFact?: string }) {
   const t = useTranslations();
+  const locale = useLocale();
   const fact = useMoonFact(moonFact);
+
+  const fmtCountdown = (val?: string) => {
+    if (!val) return "—";
+    if (locale === "pt") return val.replace("(in ", "(em ").replace("(today)", "(hoje)");
+    if (locale === "es") return val.replace("(in ", "(en ").replace("(today)", "(hoy)");
+    return val;
+  };
   
   // Keep the placeholder through hydration, then swap in the WebGL widget on the next frame.
   // This avoids the SSR/client markup mismatch and satisfies react-hooks/set-state-in-effect.
@@ -275,40 +287,86 @@ export default function MoonCard({ moon, moonFact }: { moon: MoonData | null; mo
       {(moon.moonrise || moon.moonset || moon.altitude_deg != null) && (
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-300 font-mono">
           {moon.moonrise && (
-            <span>{t("lbl_rise")} <span className="text-cyan-300 font-bold">{moon.moonrise}</span></span>
+            <span>{t("lbl_rise")} <span className="text-sky-300 font-semibold">{moon.moonrise}</span></span>
           )}
           {moon.moonset && (
-            <span>{t("lbl_set")} <span className="text-cyan-300 font-bold">{moon.moonset}</span></span>
+            <span>{t("lbl_set")} <span className="text-sky-300 font-semibold">{moon.moonset}</span></span>
           )}
           {moon.altitude_deg != null && (
-            <span>{t("lbl_alt")} <span className="text-amber-300 font-bold">{moon.altitude_deg}° {moon.direction ?? ""}</span></span>
+            <span>
+              {t("lbl_alt")}{" "}
+              <span className="text-amber-300 font-semibold">
+                {moon.altitude_deg}° {moon.direction ?? ""}
+              </span>
+              {moon.azimuth_deg != null && (
+                <span className="text-zinc-500 ml-1">(Az {Math.round(moon.azimuth_deg)}°)</span>
+              )}
+            </span>
           )}
         </div>
       )}
 
-      {/* Rich Lunar Telemetry Grid */}
-      <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-white/10 text-xs">
-        <div className="bg-slate-950/60 p-2.5 rounded-xl border border-white/5">
-          <span className="text-[0.65rem] uppercase tracking-wider text-zinc-500 font-semibold block mb-0.5">📏 Distance</span>
-          <span className="font-mono text-zinc-200 font-bold">~384,400 km</span>
+      {/* Live Lunar Telemetry Grid (JPL DE421) */}
+      <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-white/[0.09] text-xs">
+        <div className="bg-slate-950/70 p-2.5 rounded-xl border border-white/[0.08]">
+          <span className="text-[0.62rem] uppercase tracking-wider text-zinc-400 font-semibold block mb-0.5">{t("moon_lbl_distance")}</span>
+          <span className="font-mono text-zinc-100 font-semibold">
+            {moon.distance_km ? `${moon.distance_km.toLocaleString()} km` : "~384,400 km"}
+          </span>
+          {moon.orbit_status && (
+            <span className="block text-[0.62rem] text-zinc-400 mt-0.5 truncate">{moon.orbit_status}</span>
+          )}
         </div>
-        <div className="bg-slate-950/60 p-2.5 rounded-xl border border-white/5">
-          <span className="text-[0.65rem] uppercase tracking-wider text-zinc-500 font-semibold block mb-0.5">🔭 Best Filter</span>
-          <span className="font-mono text-amber-300 font-semibold">ND Moon Filter</span>
+
+        <div className="bg-slate-950/70 p-2.5 rounded-xl border border-white/[0.08]">
+          <span className="text-[0.62rem] uppercase tracking-wider text-zinc-400 font-semibold block mb-0.5">{t("moon_lbl_age_size")}</span>
+          <span className="font-mono text-zinc-100 font-semibold">
+            {moon.lunar_age_days != null ? `${moon.lunar_age_days}d / 29.5d` : `${moon.illumination_pct}%`}
+          </span>
+          {moon.angular_diameter_arcmin != null && (
+            <span className="block text-[0.62rem] font-mono text-sky-300 mt-0.5">
+              Ø {moon.angular_diameter_arcmin}&apos; {t("moon_lbl_apparent")}
+            </span>
+          )}
         </div>
-        <div className="col-span-2 bg-slate-950/60 p-2.5 rounded-xl border border-white/5">
-          <span className="text-[0.65rem] uppercase tracking-wider text-cyan-400 font-semibold block mb-0.5">🔍 Terminator Feature Tonight</span>
-          <span className="text-zinc-200 font-medium">Sea of Tranquility & Tycho Crater rim relief</span>
+
+        <div className="bg-slate-950/70 p-2.5 rounded-xl border border-white/[0.08]">
+          <span className="text-[0.62rem] uppercase tracking-wider text-zinc-400 font-semibold block mb-0.5">{t("moon_lbl_next_full")}</span>
+          <span className="font-mono text-amber-200 font-semibold">{fmtCountdown(moon.next_full_moon)}</span>
         </div>
+
+        <div className="bg-slate-950/70 p-2.5 rounded-xl border border-white/[0.08]">
+          <span className="text-[0.62rem] uppercase tracking-wider text-zinc-400 font-semibold block mb-0.5">{t("moon_lbl_next_new")}</span>
+          <span className="font-mono text-sky-200 font-semibold">{fmtCountdown(moon.next_new_moon)}</span>
+        </div>
+
+        <div className="col-span-2 bg-slate-950/70 p-2.5 rounded-xl border border-white/[0.08]">
+          <div className="flex items-center justify-between gap-2 mb-0.5">
+            <span className="text-[0.62rem] uppercase tracking-wider text-sky-300 font-semibold">{t("moon_lbl_terminator")}</span>
+            <span className="text-[0.62rem] font-mono text-amber-300">{moon.best_filter || "ND Moon Filter"}</span>
+          </div>
+          <span className="text-zinc-200 font-medium leading-snug block">
+            {moon.terminator_feature || "Sea of Tranquility & Tycho Crater rim relief"}
+          </span>
+        </div>
+
+        {moon.imaging_tip && (
+          <div className="col-span-2 bg-white/[0.04] p-2.5 rounded-xl border border-white/[0.09]">
+            <span className="text-[0.62rem] uppercase tracking-wider text-zinc-400 font-semibold block mb-0.5">
+              {t("moon_lbl_imaging_guide")}
+            </span>
+            <span className="text-zinc-200 leading-relaxed block">{moon.imaging_tip}</span>
+          </div>
+        )}
       </div>
 
       {moon.dso_impact && (
-        <p className="mt-3 text-xs text-zinc-300 font-medium leading-relaxed bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl">{moon.dso_impact}</p>
+        <p className="mt-3 text-xs text-zinc-200 font-medium leading-relaxed bg-white/[0.04] border border-white/[0.1] p-2.5 rounded-xl">{moon.dso_impact}</p>
       )}
 
       {fact && (
-        <div className="mt-3 pt-3 border-t border-white/10">
-          <p className="text-xs text-zinc-400 leading-relaxed italic">💡 {fact}</p>
+        <div className="mt-3 pt-2.5 border-t border-white/[0.08]">
+          <p className="text-xs text-zinc-400 leading-relaxed italic">{fact}</p>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import SolarSystemHero from "@/components/SolarSystemHero";
+import LiquidGlassHero from "@/components/LiquidGlassHero";
 import StarfieldBackground from "@/components/StarfieldBackground";
 import PlanetGrid from "@/components/PlanetGrid";
 import SeeingConditions from "@/components/SeeingConditions";
@@ -57,26 +57,26 @@ export default async function Home() {
   return (
     <div className="w-full max-w-full overflow-x-hidden flex flex-col items-center">
       <StarfieldBackground />
-      <SolarSystemHero
-        twilight={tonight?.twilight_timeline}
-        bortle={bortle?.bortle}
-      />
-      <main className="relative z-10 flex w-full flex-col items-center gap-6 overflow-x-hidden bg-slate-950/95 backdrop-blur-md">
-        <div className="w-full max-w-[1600px] px-2 sm:px-8 py-6 space-y-6 overflow-x-hidden">
-          {/* Top Dashboard: Pinned "At-a-Glance" Data */}
-          <div className="w-full space-y-6">
-            <CardRow id="card-tonight">
-              <SeeingConditions seeing={tonight?.seeing ?? null} twilight={tonight?.twilight_timeline} />
-              <MoonCard moon={tonight?.moon ?? null} moonFact={tonight?.seeing?.moon_fact} />
-              <SkyMotion />
-            </CardRow>
-
-            {/* Pinned Weather Forecast Chart */}
-            <ClearOutsideEmbed coords={coords} />
-          </div>
-
-          {/* Tabbed Navigation Interface */}
+      {/* Card #1: Full-Width Widescreen Best Shots Carousel */}
+      <LiquidGlassHero />
+      <main className="relative z-10 flex w-full flex-col items-center gap-4 overflow-x-hidden bg-transparent">
+        <div className="w-full max-w-[1600px] px-2 sm:px-8 pt-2 pb-6 space-y-4 overflow-x-hidden">
+          {/* Prominent Liquid Glass Navigation Bar Directly Under Hero */}
+          <div id="dashboard-tabs-anchor" />
           <DashboardTabs
+            tabTonight={
+              <>
+                {/* Balanced 3-Column Row: Tonight's Outlook (Card #2) | Moon | Objects in Motion */}
+                <CardRow id="card-tonight">
+                  <SeeingConditions seeing={tonight?.seeing ?? null} twilight={tonight?.twilight_timeline} />
+                  <MoonCard moon={tonight?.moon ?? null} moonFact={tonight?.seeing?.moon_fact} />
+                  <SkyMotion />
+                </CardRow>
+
+                {/* Clear Outside Directly After Tonight's Outlook */}
+                <ClearOutsideEmbed coords={coords} />
+              </>
+            }
             tabSkyMap={
               <>
                 <ActiveConstellation />

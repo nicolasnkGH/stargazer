@@ -310,7 +310,7 @@ export default function Header() {
   const coords = useClientLocation();
   const locSearch = coords ? `?lat=${coords.lat}&lon=${coords.lon}` : "";
 
-  const { data: health, error: healthError } = useSWR<{ status: string }>("/api/health", healthFetcher, {
+  const { data: health, error: healthError } = useSWR<{ status: string; version?: string }>("/api/health", healthFetcher, {
     refreshInterval: HEALTH_POLL_INTERVAL_MS,
     revalidateOnFocus: false,
   });
@@ -550,7 +550,7 @@ export default function Header() {
         </div>
 
         {/* Telemetry pill (Visible on xl screens >= 1280px) */}
-        <div id="desktop-telemetry-strip" className="hidden xl:flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5 overflow-visible rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-200">
+        <div id="desktop-telemetry-strip" className="hidden xl:flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-200">
           <TelemetryBadge
             text={
               isChecking ? (
@@ -703,10 +703,10 @@ export default function Header() {
 
             {menuOpen && (
               <div
-                className="absolute right-0 top-full mt-2 w-60 rounded-2xl border border-cyan-500/20 bg-slate-950/95 p-2 shadow-2xl backdrop-blur-xl z-[150]"
+                className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-slate-950/95 backdrop-blur-2xl border border-white/[0.18] p-2 shadow-[0_24px_64px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.14)] z-[150]"
                 style={{ fontFamily: "'Space Grotesk', system-ui, sans-serif" }}
               >
-                <div className="border-b border-white/10 pb-1 mb-1">
+                <div className="border-b border-white/[0.08] pb-1.5 mb-1.5">
                   {NAV_LINKS.map((link) => (
                     <a
                       key={link.href}
@@ -715,6 +715,8 @@ export default function Header() {
                         setMenuOpen(false);
                         const id = link.href.replace("#", "");
                         const TAB_MAP: Record<string, string> = {
+                          "card-tonight": "tonight",
+                          "card-weather": "tonight",
                           "card-active-const": "sky",
                           "card-constellations": "sky",
                           "card-targets": "sky",
@@ -739,9 +741,9 @@ export default function Header() {
                           if (target) target.scrollIntoView({ behavior: "smooth" });
                         }, 60);
                       }}
-                      className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.08] hover:text-white"
                     >
-                      <Icon name="star" className="h-4 w-4 text-sky-400" />
+                      <Icon name={link.icon} className="h-3.5 w-3.5 text-zinc-400" />
                       <span>{t(link.key, { defaultValue: link.key })}</span>
                     </a>
                   ))}
@@ -750,31 +752,31 @@ export default function Header() {
                 <div>
                   <button
                     onClick={() => { setMenuOpen(false); setAboutOpen(true); }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.08] hover:text-white cursor-pointer"
                   >
-                    <Icon name="info" className="h-4 w-4 text-purple-400" />
+                    <Icon name="info" className="h-3.5 w-3.5 text-zinc-400" />
                     <span>{t("about_stargazer")}</span>
                   </button>
                   <button
                     onClick={() => { setMenuOpen(false); setDataSettingsOpen(true); }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.08] hover:text-white cursor-pointer"
                   >
-                    <Icon name="database" className="h-4 w-4 text-amber-400" />
+                    <Icon name="database" className="h-3.5 w-3.5 text-zinc-400" />
                     <span>{t("data_offline_settings")}</span>
                   </button>
                 </div>
 
-                <div className="border-t border-white/10 pt-2 my-1 px-3">
-                  <div className="text-[0.68rem] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">{t("label_language_idioma")}</div>
+                <div className="border-t border-white/[0.08] pt-2 my-1 px-3">
+                  <div className="text-[0.65rem] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">{t("label_language_idioma")}</div>
                   <div className="flex items-center gap-1.5">
                     {LANG_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
                         onClick={() => setLocale(opt.value)}
-                        className={`flex-1 py-1 rounded-md text-xs font-semibold transition-all ${
+                        className={`flex-1 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                           locale === opt.value
-                            ? "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-sm"
-                            : "bg-white/5 text-zinc-400 hover:text-white hover:bg-white/10"
+                            ? "bg-white/[0.16] text-white border border-white/[0.22]"
+                            : "bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/[0.08]"
                         }`}
                       >
                         {opt.label}
@@ -820,7 +822,58 @@ export default function Header() {
         ))}
       </DraggableTelemetryStrip>
 
-      {aboutOpen && <Modal open={aboutOpen} title={t("about_stargazer_v3")} onClose={() => setAboutOpen(false)}><div>{t("dashboard_built_desc")}</div></Modal>}
+      {aboutOpen && (
+        <Modal
+          open={aboutOpen}
+          title={`${t("about_stargazer")} ${health?.version || "v3.2.0"}`}
+          onClose={() => setAboutOpen(false)}
+        >
+          <div className="space-y-4 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-sky-400/20 border border-sky-300/40 px-2.5 py-0.5 text-[0.68rem] font-mono font-semibold text-sky-200">
+                {t("about_release")} {health?.version || "v3.2.0"}
+              </span>
+              <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-0.5 text-[0.68rem] font-mono text-emerald-300">
+                {isLive ? t("about_api_online") : t("about_offline_cache")}
+              </span>
+              <span className="rounded-full bg-white/[0.06] border border-white/[0.12] px-2.5 py-0.5 text-[0.68rem] font-mono text-zinc-300">
+                {t("about_open_source")}
+              </span>
+            </div>
+
+            <p className="text-zinc-200">
+              {t("about_summary")}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3">
+                <div className="text-xs font-semibold text-white mb-1">{t("about_feat1_title")}</div>
+                <p className="text-[0.72rem] text-zinc-400">
+                  {t("about_feat1_desc")}
+                </p>
+              </div>
+              <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3">
+                <div className="text-xs font-semibold text-white mb-1">{t("about_feat2_title")}</div>
+                <p className="text-[0.72rem] text-zinc-400">
+                  {t("about_feat2_desc")}
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-500 font-mono">{t("about_built_by")}</span>
+              <a
+                href="https://github.com/nicolasnkGH/stargazer/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-300 hover:text-sky-200 font-medium underline underline-offset-4"
+              >
+                {t("about_view_releases")}
+              </a>
+            </div>
+          </div>
+        </Modal>
+      )}
       {dataSettingsOpen && <DataSettingsModal open={dataSettingsOpen} onClose={() => setDataSettingsOpen(false)} />}
     </header>
   );

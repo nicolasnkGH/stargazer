@@ -674,7 +674,7 @@ def _build_viewing_picks(
             "size_arcmin": t.get("size_arcmin"),
             "how_to_find": _how_to_find(alt, direction),
             "tip": tip,
-            "reason": t.get("description", tip)[:140],
+            "reason": t.get("description", tip),
         })
 
     # ── 2. Telescope Picks ────────────────────────────────────────────────────
@@ -725,7 +725,7 @@ def _build_viewing_picks(
             "how_to_find": _how_to_find(alt, direction),
             "tip": eyepiece,
             "bortle_ok": bool(t.get("bortle_ok", True)),
-            "reason": t.get("description", eyepiece)[:140],
+            "reason": t.get("description", eyepiece),
         })
 
     # ── 3. Astrophotography / Dwarf 3 SkyFinder Picks ─────────────────────────
@@ -763,7 +763,7 @@ def _build_viewing_picks(
             fit_pts = 10
 
         # Filter recommendation
-        d3_filter = "Duo-Band" if is_em else "Astro"
+        d3_filter = "Dual-Band" if is_em else "Astro"
 
         # Exposure & Gain suggestion tuned to wind & filter
         if wind_s > 25:
@@ -812,7 +812,7 @@ def _build_viewing_picks(
             "dwarf3_filter": d3_filter,
             "dwarf3_settings": d3_settings,
             "capture_score": cap_score,
-            "reason": t.get("description", "")[:140],
+            "reason": t.get("description", ""),
         })
 
     return {

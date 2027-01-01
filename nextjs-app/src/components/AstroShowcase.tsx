@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import useSWR from "swr";
 import Icon from "./Icon";
 import AstroLightbox from "./AstroLightbox";
 import GalleryModal from "./GalleryModal";
 import { API_BASE } from "@/lib/constants";
+import { localizeTargetName } from "@/lib/localize-astro";
 import type { GalleryEntry } from "@/types";
 
 const fetcher = (url: string) => fetch(url).then((res) => {
@@ -15,15 +16,16 @@ const fetcher = (url: string) => fetch(url).then((res) => {
 });
 
 const TYPE_PILLS = [
-  { id: "all", label: "All Objects" },
-  { id: "nebula", label: "Nebulae 🌌" },
-  { id: "galaxy", label: "Galaxies 🌀" },
-  { id: "solar", label: "Solar System 🪐" },
-  { id: "mosaic", label: "Mosaics 🧩" },
+  { id: "all", key: "portfolio_filter_all" },
+  { id: "nebula", key: "portfolio_filter_nebula" },
+  { id: "galaxy", key: "portfolio_filter_galaxy" },
+  { id: "solar", key: "portfolio_filter_solar" },
+  { id: "mosaic", key: "portfolio_filter_mosaic" },
 ] as const;
 
 export default function AstroShowcase() {
   const t = useTranslations();
+  const locale = useLocale();
   const { data: entries, error, isLoading, mutate } = useSWR<GalleryEntry[]>(
     `${API_BASE}/gallery`,
     fetcher,
@@ -33,6 +35,7 @@ export default function AstroShowcase() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [equipFilter, setEquipFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   // Lightbox selection
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -103,184 +106,227 @@ export default function AstroShowcase() {
 
   return (
     <section id="card-showcase" className="w-full space-y-6">
-      {/* Header & Controls Card */}
-      <div className="rounded-3xl border border-purple-500/30 bg-gradient-to-b from-purple-950/30 via-slate-950/80 to-slate-950/90 p-5 sm:p-7 shadow-[0_0_50px_rgba(168,85,247,0.15)] backdrop-blur-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-white/10">
+      {/* Header & Controls — Clean Liquid Glass */}
+      <div className="liquid-glass rounded-[24px] p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div>
-            <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-2xl bg-purple-500/20 border border-purple-500/40 text-purple-300 shadow-[0_0_15px_rgba(168,85,247,0.3)]">
-                <Icon name="camera" className="h-6 w-6" />
-              </span>
-              <div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-wide">
-                  {t("showcase_title")}
-                </h2>
-                <p className="text-xs sm:text-sm text-purple-200/70 font-mono">
-                  {t("showcase_subtitle")}
-                </p>
-              </div>
-            </div>
+            <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
+              {t("portfolio_title")}
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+              {t("portfolio_subtitle")}
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {/* Compact Grid / List View Switcher */}
+            <div className="inline-flex items-center rounded-full bg-white/[0.05] border border-white/[0.1] p-0.5 text-[0.7rem]">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-sky-400/20 text-sky-100 border border-sky-300/40"
+                    : "text-zinc-400 hover:text-white border border-transparent"
+                }`}
+              >
+                {t("portfolio_view_grid")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={`rounded-full px-3 py-1 font-medium transition-all cursor-pointer ${
+                  viewMode === "list"
+                    ? "bg-sky-400/20 text-sky-100 border border-sky-300/40"
+                    : "text-zinc-400 hover:text-white border border-transparent"
+                }`}
+              >
+                {t("portfolio_view_list")}
+              </button>
+            </div>
+
             <button
+              type="button"
               onClick={() => setUploadModalOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-950/40 hover:bg-purple-900/60 px-4 py-2.5 text-xs font-bold text-purple-200 shadow-[0_0_15px_rgba(168,85,247,0.2)] hover:border-purple-400/60 transition-all cursor-pointer active:scale-95"
+              className="flex items-center gap-2 rounded-full bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/45 px-4 py-2 text-xs font-semibold text-sky-100 transition-all cursor-pointer active:scale-95"
             >
-              <Icon name="lock" className="h-3.5 w-3.5 text-purple-400" />
+              <Icon name="lock" className="h-3.5 w-3.5 text-sky-300" />
               <span>{t("btn_add_capture_owner")}</span>
             </button>
           </div>
         </div>
 
-        {/* Filter Bar: Object Type Pills + Equipment Dropdown + Search Input */}
-        <div className="mt-5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          {/* Object Type Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+        {/* Filter Bar: Segmented Glass Pills + Optics + Search */}
+        <div className="mt-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1 overflow-x-auto scrollbar-none">
             {TYPE_PILLS.map((pill) => (
               <button
                 key={pill.id}
+                type="button"
                 onClick={() => setTypeFilter(pill.id)}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                   typeFilter === pill.id
-                    ? "bg-purple-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.4)] border border-purple-400/60"
-                    : "bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10 hover:text-zinc-200"
+                    ? "bg-white/[0.16] text-white border border-white/[0.22] shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent"
                 }`}
               >
-                {pill.label}
+                {t(pill.key)}
               </button>
             ))}
           </div>
 
-          {/* Equipment Filter & Search */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <select
               value={equipFilter}
               onChange={(e) => setEquipFilter(e.target.value)}
-              className="rounded-xl border border-white/10 bg-slate-950 px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-cyan-500/40 cursor-pointer"
+              className="rounded-full border border-white/[0.12] bg-white/[0.05] px-3.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-white/30 cursor-pointer"
             >
-              <option value="all">🔭 All Optics</option>
-              <option value="dwarf">DWARF 3</option>
-              <option value="sct">5&quot; SCT (1250mm)</option>
-              <option value="130eq">130EQ Newton</option>
-              <option value="seestar">Seestar S50</option>
-              <option value="dslr">DSLR Camera</option>
+              <option value="all" className="bg-slate-950">{t("portfolio_all_optics")}</option>
+              <option value="dwarf" className="bg-slate-950">DWARF 3</option>
+              <option value="sct" className="bg-slate-950">5&quot; SCT (1250mm)</option>
+              <option value="130eq" className="bg-slate-950">130EQ Newton</option>
+              <option value="seestar" className="bg-slate-950">Seestar S50</option>
+              <option value="dslr" className="bg-slate-950">DSLR Camera</option>
             </select>
 
-            <div className="relative flex-1 sm:w-48">
+            <div className="relative flex-1 sm:w-52">
               <input
                 type="text"
-                placeholder="Search object, gear, author..."
+                placeholder={t("portfolio_search_placeholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-purple-500/40"
+                className="w-full rounded-full border border-white/[0.12] bg-white/[0.04] pl-8 pr-3.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
               />
-              <Icon name="search" className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
+              <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Grid Display: Masonry / Bento Cards */}
+      {/* Loading / Error / Empty */}
       {isLoading && (
         <div className="py-20 text-center flex flex-col items-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
-          <p className="text-xs text-zinc-400 font-mono">Loading Astrophotography Showcase...</p>
+          <div className="w-7 h-7 rounded-full border-2 border-white/40 border-t-transparent animate-spin" />
+          <p className="text-xs text-zinc-400 font-mono">Loading portfolio captures…</p>
         </div>
       )}
 
       {error && (
-        <div className="rounded-2xl border border-red-500/30 bg-red-950/20 p-6 text-center text-sm text-red-300">
+        <div className="liquid-glass rounded-2xl p-6 text-center text-sm text-rose-300">
           Failed to load gallery exposures. Please refresh or check connection.
         </div>
       )}
 
       {!isLoading && !error && filteredEntries.length === 0 && (
-        <div className="rounded-3xl border border-white/10 bg-slate-950/60 p-12 text-center flex flex-col items-center gap-3">
-          <span className="text-4xl">🌌</span>
-          <h3 className="text-lg font-bold text-white">{t("showcase_empty_title")}</h3>
-          <p className="text-xs text-zinc-400 max-w-md">
-            {t("showcase_empty_desc")}
-          </p>
+        <div className="liquid-glass rounded-[24px] p-12 text-center flex flex-col items-center gap-3">
+          <Icon name="camera" className="h-8 w-8 text-zinc-400" />
+          <h3 className="text-base font-semibold text-white">{t("showcase_empty_title")}</h3>
+          <p className="text-xs text-zinc-400 max-w-md">{t("showcase_empty_desc")}</p>
           <button
+            type="button"
             onClick={() => {
               setTypeFilter("all");
               setEquipFilter("all");
               setSearchQuery("");
               setUploadModalOpen(true);
             }}
-            className="mt-2 flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-600/30 px-5 py-2 text-xs font-bold text-purple-200 hover:bg-purple-600/50 transition-all cursor-pointer"
+            className="mt-2 flex items-center gap-2 rounded-full bg-white text-slate-950 hover:bg-zinc-200 px-5 py-2 text-xs font-semibold transition-all cursor-pointer"
           >
-            <Icon name="lock" className="h-3.5 w-3.5 text-purple-400" />
+            <Icon name="lock" className="h-3.5 w-3.5 text-slate-700" />
             <span>{t("btn_add_capture_owner")}</span>
           </button>
         </div>
       )}
 
-      {!isLoading && !error && filteredEntries.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {/* Compact Thumbnail Grid or List View — Scales Cleanly to 100+ Captures */}
+      {!isLoading && !error && filteredEntries.length > 0 && viewMode === "grid" && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
           {filteredEntries.map((entry, idx) => (
-            <div
+            <article
               key={entry.id}
               onClick={() => setLightboxIndex(idx)}
-              className="group relative rounded-2xl border border-white/10 bg-slate-950/80 hover:bg-slate-900/90 hover:border-purple-500/50 p-3 flex flex-col gap-2.5 transition-all cursor-pointer shadow-xl hover:shadow-[0_0_30px_rgba(168,85,247,0.25)] hover:-translate-y-1"
+              className="group liquid-glass rounded-2xl overflow-hidden flex flex-col transition-all duration-200 cursor-pointer hover:border-sky-300/40 hover:-translate-y-0.5"
             >
-              {/* Photo Viewport */}
-              <div className="relative aspect-[4/3] w-full rounded-xl bg-black overflow-hidden flex items-center justify-center">
+              {/* Compact Square Thumbnail */}
+              <div className="relative aspect-square w-full bg-black overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`${API_BASE}/gallery/image/${entry.id}`}
                   alt={entry.target_name}
+                  loading="lazy"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
 
-                {/* Glassmorphic Badges */}
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
-                  {entry.has_raw_preview && (
-                    <span className="rounded-lg bg-black/80 border border-cyan-400/60 px-2 py-0.5 text-[0.65rem] font-bold font-mono text-cyan-300 backdrop-blur-md shadow-lg flex items-center gap-1">
-                      <span>⚡</span> Before / After
-                    </span>
-                  )}
+                {entry.filter && (
+                  <span className="absolute top-1.5 left-1.5 bg-slate-950/80 border border-white/15 backdrop-blur-md rounded-full px-2 py-0.5 text-[0.58rem] font-mono text-zinc-100 max-w-[85%] truncate">
+                    {entry.filter}
+                  </span>
+                )}
+
+                {entry.total_integration && (
+                  <span className="absolute bottom-1.5 right-1.5 bg-slate-950/85 border border-white/15 backdrop-blur-md rounded-full px-1.5 py-0.5 text-[0.58rem] font-mono text-sky-200">
+                    {entry.total_integration}
+                  </span>
+                )}
+              </div>
+
+              {/* Compact Caption */}
+              <div className="p-2.5 flex flex-col gap-0.5">
+                <h3 className="font-semibold text-white text-xs truncate">
+                  {localizeTargetName(entry.target_name, locale)}
+                </h3>
+                <div className="flex items-center justify-between gap-1 text-[0.62rem] text-zinc-400 font-mono">
+                  <span className="truncate">{entry.equipment || entry.gear || "Observatory"}</span>
+                  <span className="flex-shrink-0 text-zinc-500">
+                    {(entry.capture_date || entry.created_at.split(" ")[0]).slice(5)}
+                  </span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {!isLoading && !error && filteredEntries.length > 0 && viewMode === "list" && (
+        <div className="liquid-glass rounded-[22px] divide-y divide-white/[0.07] overflow-hidden">
+          {filteredEntries.map((entry, idx) => (
+            <div
+              key={entry.id}
+              onClick={() => setLightboxIndex(idx)}
+              className="flex items-center gap-3.5 px-4 py-2.5 hover:bg-white/[0.05] transition-colors cursor-pointer"
+            >
+              {/* 56x56 Thumbnail */}
+              <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl overflow-hidden bg-black flex-shrink-0 border border-white/10">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`${API_BASE}/gallery/image/${entry.id}`}
+                  alt={entry.target_name}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-semibold text-white text-sm truncate">{localizeTargetName(entry.target_name, locale)}</h3>
                   {entry.filter && (
-                    <span className="rounded-lg bg-black/80 border border-emerald-400/50 px-2 py-0.5 text-[0.65rem] font-semibold font-mono text-emerald-300 backdrop-blur-md">
+                    <span className="hidden sm:inline-block rounded-full bg-white/[0.06] border border-white/[0.12] px-2 py-0.5 text-[0.62rem] font-mono text-zinc-200">
                       {entry.filter}
                     </span>
                   )}
                 </div>
-
-                <div className="absolute bottom-2.5 right-2.5">
-                  {entry.total_integration && (
-                    <span className="rounded-lg bg-black/85 border border-amber-400/60 px-2 py-0.5 text-[0.68rem] font-bold font-mono text-amber-300 backdrop-blur-md shadow-lg">
-                      ⏱️ {entry.total_integration}
-                    </span>
-                  )}
+                <div className="text-xs text-zinc-400 font-mono truncate mt-0.5">
+                  {entry.equipment || entry.gear || "Observatory"}
+                  {entry.gain_iso ? ` · ${entry.gain_iso}` : ""}
+                  {entry.total_integration ? ` · ${entry.total_integration}` : ""}
                 </div>
               </div>
 
-              {/* Telemetry Summary */}
-              <div className="flex flex-col gap-1 px-1">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-bold text-white text-sm truncate group-hover:text-purple-300 transition-colors">
-                    {entry.target_name}
-                  </h3>
-                  {entry.gain_iso && (
-                    <span className="text-[0.65rem] font-mono text-amber-400/90 bg-amber-950/40 border border-amber-500/20 px-1.5 py-0.2 rounded">
-                      {entry.gain_iso}
-                    </span>
-                  )}
+              <div className="text-right flex-shrink-0">
+                <div className="text-[0.68rem] font-mono text-zinc-400">
+                  {entry.capture_date || entry.created_at.split(" ")[0]}
                 </div>
-
-                <p className="text-xs text-purple-200/70 font-mono truncate">
-                  🔭 {entry.equipment || entry.gear || "Telescope Setup"}
-                </p>
-
-                <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[0.7rem] text-zinc-400 font-mono">
-                  <span className="flex items-center gap-1 truncate max-w-[130px]">
-                    <Icon name="user" className="h-3 w-3 text-zinc-500 flex-shrink-0" />
-                    <span className="truncate">{entry.author}</span>
-                  </span>
-                  <span>📅 {entry.capture_date || entry.created_at.split(" ")[0]}</span>
-                </div>
+                <div className="text-[0.65rem] text-sky-300 font-medium mt-0.5">{t("portfolio_open")}</div>
               </div>
             </div>
           ))}

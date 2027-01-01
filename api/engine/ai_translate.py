@@ -4,6 +4,7 @@ import os
 import json
 import hashlib
 import logging
+import threading
 from typing import Dict, List, Union, Optional
 from urllib.parse import urlparse
 import requests
@@ -21,8 +22,8 @@ CACHE_FILE = os.path.join(os.path.dirname(__file__), "translation_cache.json")
 # Quick dictionary for common astronomical terms to avoid AI calls for static names
 ASTRO_DICTIONARY = {
     "pt": {
-        "Waxing Crescent": "Crescente Cóncava",
-        "Waning Crescent": "Minguante Cóncava",
+        "Waxing Crescent": "Crescente Côncava",
+        "Waning Crescent": "Minguante Côncava",
         "First Quarter": "Quarto Crescente",
         "Last Quarter": "Quarto Minguante",
         "Full Moon": "Lua Cheia",
@@ -30,13 +31,13 @@ ASTRO_DICTIONARY = {
         "Waxing Gibbous": "Crescente Convexa",
         "Waning Gibbous": "Minguante Convexa",
         "🌑 New Moon": "🌑 Lua Nova",
-        "🌒 Waxing Crescent": "🌒 Crescente Cóncava",
+        "🌒 Waxing Crescent": "🌒 Crescente Côncava",
         "🌓 First Quarter": "🌓 Quarto Crescente",
         "🌔 Waxing Gibbous": "🌔 Crescente Convexa",
         "🌕 Full Moon": "🌕 Lua Cheia",
         "🌖 Waning Gibbous": "🌖 Minguante Convexa",
         "🌗 Last Quarter": "🌗 Quarto Minguante",
-        "🌘 Waning Crescent": "🌘 Minguante Cóncava",
+        "🌘 Waning Crescent": "🌘 Minguante Côncava",
         "Star": "Estrela",
         "Red Giant": "Gigante Vermelha",
         "Blue Giant": "Gigante Azul",
@@ -71,7 +72,33 @@ ASTRO_DICTIONARY = {
         "look for the polar ice caps!": "observe as calotas polares de gelo!",
         "catch it quickly before it sets!": "observe-o rapidamente antes de se pôr!",
         "a tiny blue-green disc in binoculars!": "um pequeno disco azul-esverdeado com binóculos!",
-        "a faint blue dot, needs a telescope!": "um ponto azul fraco, requer um telescópio!"
+        "a faint blue dot, needs a telescope!": "um ponto azul fraco, requer um telescópio!",
+        "Near Perigee (Supermoon size)": "Perto do Perigeu (Tamanho de Superlua)",
+        "Near Apogee (Micromoon size)": "Perto do Apogeu (Tamanho de Microlua)",
+        "Average Orbital Distance": "Distância Orbital Média",
+        "None (DSO Night)": "Nenhum (Noite para DSOs)",
+        "Astro / VIS Filter": "Filtro Astro / VIS",
+        "ND / VIS Filter": "Filtro ND / VIS",
+        "ND Moon Filter": "Filtro Lunar ND",
+        "ND / Mineral Color": "ND / Cor Mineral",
+        "Moon near Sun — dark skies all night for deep-sky targets": "Lua próxima ao Sol — céu escuro a noite toda para céu profundo",
+        "Mare Crisium, Petavius Crater & Langrenus along the evening terminator": "Mare Crisium, Cratera Petavius e Langrenus ao longo do terminador",
+        "Sea of Tranquility, Theophilus, Rupes Recta & Alpine Valley": "Mar da Tranquilidade, Theophilus, Rupes Recta e Vale Alpino",
+        "Copernicus Crater, Tycho, Plato & Lunar Apennines": "Cratera Copernicus, Tycho, Plato e Apeninos Lunares",
+        "Tycho Ray System, Copernicus Rays & Oceanus Procellarum": "Sistema de Raios de Tycho, Copernicus e Oceanus Procellarum",
+        "Grimaldi, Aristarchus Plateau & Mare Imbrium receding shadows": "Grimaldi, Planalto Aristarchus e sombras no Mare Imbrium",
+        "Kepler, Aristarchus & Oceanus Procellarum in pre-dawn skies": "Kepler, Aristarchus e Oceanus Procellarum no céu pré-amanhecer",
+        "Skip lunar imaging tonight — ideal New Moon window for faint nebulae & galaxies.": "Pule a Lua hoje — janela ideal de Lua Nova para nebulosas e galáxias fracas.",
+        "Crisp low-angle shadows! On Dwarf 3 use Astro/VIS filter, 1/125s–1/250s, Gain 0–20, and stack 200+ frames.": "Sombras nítidas de baixo ângulo! No Dwarf 3 use filtro Astro/VIS, 1/125s–1/250s, Ganho 0–20 e empilhe 200+ quadros.",
+        "Prime First Quarter crater relief along the central terminator. 1/250s–1/500s, Gain 0–10 for razor-sharp detail.": "Relevo máximo de crateras no Quarto Crescente. Use 1/250s–1/500s, Ganho 0–10 para máxima nitidez.",
+        "Bright disk — lower exposure (1/500s, Gain 0) to avoid blowing out highlights; great for mosaic or mineral color.": "Disco brilhante — reduza a exposição (1/500s, Ganho 0) para não estourar o brilho; ótimo para mosaico ou Lua Mineral.",
+        "Flat lighting hides shadows, making this the #1 phase for Mineral Moon titanium/iron oxide color processing in Siril!": "Iluminação plana destaca a cor — melhor fase para processar a Lua Mineral (titânio/ferro) no Siril!",
+        "Best seen late night / pre-dawn; use 1/250s–1/500s, Gain 0–10 along the western terminator.": "Melhor vista de madrugada; use 1/250s–1/500s, Ganho 0–10 ao longo do terminador oeste.",
+        "Delicate waning crescent before sunrise — watch for Earthshine on the unlit limb at 1/15s–1/30s!": "Minguante delicada antes do amanhecer — observe a luz cinérea (Earthshine) em 1/15s–1/30s!",
+        "🟢 Below Horizon — zero moonlight interference right now": "🟢 Abaixo do Horizonte — zero interferência lunar agora",
+        "🟡 Good — mild sky glow (Duo-Band unaffected)": "🟡 Bom — brilho leve (Duo-Band sem impacto)",
+        "🟠 Fair — use Duo-Band filter or bright targets": "🟠 Razoável — use filtro Duo-Band ou alvos brilhantes",
+        "🔴 Poor — planets, Moon & narrowband only": "🔴 Fraco — apenas planetas, Lua e banda estreita"
     },
     "es": {
         "Waxing Crescent": "Creciente Cóncava",
@@ -124,7 +151,33 @@ ASTRO_DICTIONARY = {
         "look for the polar ice caps!": "¡observa los casquetes polares de hielo!",
         "catch it quickly before it sets!": "¡obsérvalo rápidamente antes de que se ponga!",
         "a tiny blue-green disc in binoculars!": "¡un pequeño disco azul verdoso en prismáticos!",
-        "a faint blue dot, needs a telescope!": "¡un tenue punto azul, requiere telescópio!"
+        "a faint blue dot, needs a telescope!": "¡un tenue punto azul, requiere telescopio!",
+        "Near Perigee (Supermoon size)": "Cerca del Perigeo (Tamaño de Superluna)",
+        "Near Apogee (Micromoon size)": "Cerca del Apogeo (Tamaño de Microluna)",
+        "Average Orbital Distance": "Distancia Orbital Media",
+        "None (DSO Night)": "Ninguno (Noche de DSOs)",
+        "Astro / VIS Filter": "Filtro Astro / VIS",
+        "ND / VIS Filter": "Filtro ND / VIS",
+        "ND Moon Filter": "Filtro Lunar ND",
+        "ND / Mineral Color": "ND / Color Mineral",
+        "Moon near Sun — dark skies all night for deep-sky targets": "Luna cerca del Sol — cielos oscuros toda la noche para cielo profundo",
+        "Mare Crisium, Petavius Crater & Langrenus along the evening terminator": "Mare Crisium, Cráter Petavius y Langrenus en el terminador",
+        "Sea of Tranquility, Theophilus, Rupes Recta & Alpine Valley": "Mar de la Tranquilidad, Theophilus, Rupes Recta y Valle Alpino",
+        "Copernicus Crater, Tycho, Plato & Lunar Apennines": "Cráter Copérnico, Tycho, Platón y Apeninos Lunares",
+        "Tycho Ray System, Copernicus Rays & Oceanus Procellarum": "Sistema de Rayos de Tycho, Copérnico y Oceanus Procellarum",
+        "Grimaldi, Aristarchus Plateau & Mare Imbrium receding shadows": "Grimaldi, Meseta Aristarco y sombras en el Mare Imbrium",
+        "Kepler, Aristarchus & Oceanus Procellarum in pre-dawn skies": "Kepler, Aristarco y Oceanus Procellarum antes del amanecer",
+        "Skip lunar imaging tonight — ideal New Moon window for faint nebulae & galaxies.": "Omite la Luna hoy — ventana ideal de Luna Nueva para nebulosas y galaxias tenues.",
+        "Crisp low-angle shadows! On Dwarf 3 use Astro/VIS filter, 1/125s–1/250s, Gain 0–20, and stack 200+ frames.": "¡Sombras nítidas! En Dwarf 3 usa filtro Astro/VIS, 1/125s–1/250s, Ganancia 0–20 y apila 200+ tomas.",
+        "Prime First Quarter crater relief along the central terminator. 1/250s–1/500s, Gain 0–10 for razor-sharp detail.": "Relieve óptimo de cráteres en Cuarto Creciente. Usa 1/250s–1/500s, Ganancia 0–10 para máximo detalle.",
+        "Bright disk — lower exposure (1/500s, Gain 0) to avoid blowing out highlights; great for mosaic or mineral color.": "Disco brillante — baja la exposición (1/500s, Ganancia 0) para evitar quemar luces; ideal para mosaico o Luna Mineral.",
+        "Flat lighting hides shadows, making this the #1 phase for Mineral Moon titanium/iron oxide color processing in Siril!": "La iluminación plana resalta colores — ¡la mejor fase para procesar la Luna Mineral en Siril!",
+        "Best seen late night / pre-dawn; use 1/250s–1/500s, Gain 0–10 along the western terminator.": "Mejor de madrugada; usa 1/250s–1/500s, Ganancia 0–10 en el terminador oeste.",
+        "Delicate waning crescent before sunrise — watch for Earthshine on the unlit limb at 1/15s–1/30s!": "Menguante delicada antes del amanecer — ¡busca la luz cenicienta (Earthshine) en 1/15s–1/30s!",
+        "🟢 Below Horizon — zero moonlight interference right now": "🟢 Bajo el Horizonte — cero interferencia lunar ahora",
+        "🟡 Good — mild sky glow (Duo-Band unaffected)": "🟡 Bueno — brillo leve (Duo-Band sin impacto)",
+        "🟠 Fair — use Duo-Band filter or bright targets": "🟠 Aceptable — usa filtro Duo-Band u objetivos brillantes",
+        "🔴 Poor — planets, Moon & narrowband only": "🔴 Deficiente — solo planetas, Luna y banda estrecha"
     }
 }
 
@@ -202,11 +255,67 @@ def _call_ai(payload: dict, timeout: int = 15) -> Optional[str]:
     return None
 
 
+_pending_translation_batches: set = set()
+
+
+def _warm_translation_cache_async(missing_texts: List[str], lang_code: str, lang_full: str):
+    """Background worker that translates uncached strings without blocking page loads."""
+    batch_key = hashlib.md5(f"{lang_code}:{'|'.join(missing_texts)}".encode("utf-8"), usedforsecurity=False).hexdigest()
+    if batch_key in _pending_translation_batches:
+        return
+    _pending_translation_batches.add(batch_key)
+
+    def _worker():
+        try:
+            prompt = f"""You are a professional astronomical translator. Translate the following array of English texts into {lang_full}.
+Maintain astronomical accuracy, natural phrasing, numbers, units, and formatting (e.g. °C, km/h, Mag, RA, Dec).
+Return ONLY a valid JSON array of strings containing the translations in the exact same order. No markdown code blocks, no text outside the JSON array.
+
+Texts to translate:
+{json.dumps(missing_texts, ensure_ascii=False)}
+"""
+            payload = {
+                "messages": [
+                    {"role": "system", "content": f"You are a translator outputting valid JSON array of strings translated to {lang_full}."},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.1
+            }
+            ai_raw = _call_ai(payload, timeout=10)
+            if not ai_raw:
+                return
+            raw_str = ai_raw.strip()
+            if "```json" in raw_str:
+                raw_str = raw_str.split("```json")[-1].split("```")[0].strip()
+            elif "```" in raw_str:
+                raw_str = raw_str.split("```")[1].strip()
+            start = raw_str.find("[")
+            end = raw_str.rfind("]") + 1
+            if start == -1 or end <= start:
+                return
+            parsed = json.loads(raw_str[start:end])
+            if isinstance(parsed, list) and len(parsed) == len(missing_texts):
+                updated = False
+                for orig, trans in zip(missing_texts, parsed):
+                    if isinstance(trans, str) and trans.strip():
+                        key = hashlib.md5(f"{lang_code}:{orig}".encode("utf-8"), usedforsecurity=False).hexdigest()
+                        _translation_cache[key] = trans.strip()
+                        updated = True
+                if updated:
+                    _save_cache(_translation_cache)
+        except Exception as e:
+            logger.warning(f"Background AI translation failed: {e}")
+        finally:
+            _pending_translation_batches.discard(batch_key)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def translate_texts(texts: List[str], target_lang: str = "en") -> List[str]:
     """
-    Translate a list of English texts into target_lang ('pt', 'es', etc.) using AI.
-    Returns translated list of strings in the exact same order.
-    Uses dictionary lookup & persistent cache to avoid unnecessary API calls.
+    Instant non-blocking translation using ASTRO_DICTIONARY + disk cache.
+    Any cache misses are warmed asynchronously in a background thread so
+    language switching never stalls page loads.
     """
     if not target_lang or target_lang.lower() == "en" or not texts:
         return texts
@@ -233,75 +342,23 @@ def translate_texts(texts: List[str], target_lang: str = "en") -> List[str]:
             continue
 
         clean_t = t.strip()
-        # 1. Dictionary lookup
+        # 1. Instant dictionary lookup
         if clean_t in dict_for_lang:
             results[i] = dict_for_lang[clean_t]
             continue
 
-        # 2. Disk Cache lookup
+        # 2. Instant disk cache lookup
         key = hashlib.md5(f"{lang_code}:{clean_t}".encode("utf-8"), usedforsecurity=False).hexdigest()
         if key in _translation_cache:
             results[i] = _translation_cache[key]
         else:
             missing_indices.append(i)
             missing_texts.append(clean_t)
+            results[i] = t
 
-    if not missing_texts:
-        return results
-
-    # Batch translate missing texts via AI API
-    prompt = f"""You are a professional astronomical translator. Translate the following array of English texts into {lang_full}.
-Maintain astronomical accuracy, natural phrasing, numbers, units, and formatting (e.g. °C, km/h, Mag, RA, Dec).
-Return ONLY a valid JSON array of strings containing the translations in the exact same order. No markdown code blocks, no text outside the JSON array.
-
-Texts to translate:
-{json.dumps(missing_texts, ensure_ascii=False)}
-"""
-
-    payload = {
-        "messages": [
-            {"role": "system", "content": f"You are a translator outputting valid JSON array of strings translated to {lang_full}."},
-            {"role": "user", "content": prompt}
-        ],
-        "temperature": 0.1
-    }
-
-    ai_raw = _call_ai(payload, timeout=12)
-    parsed_translations = None
-    if ai_raw:
-        try:
-            raw_str = ai_raw.strip()
-            if "```json" in raw_str:
-                raw_str = raw_str.split("```json")[-1].split("```")[0].strip()
-            elif "```" in raw_str:
-                raw_str = raw_str.split("```")[1].strip()
-
-            start = raw_str.find("[")
-            end = raw_str.rfind("]") + 1
-            if start != -1 and end != -1:
-                parsed_translations = json.loads(raw_str[start:end])
-        except Exception as e:
-            logger.warning(f"Failed to parse AI translation JSON: {e}")
-
-    if isinstance(parsed_translations, list) and len(parsed_translations) == len(missing_texts):
-        cache_updated = False
-        for idx, trans in zip(missing_indices, parsed_translations):
-            if isinstance(trans, str) and trans.strip():
-                clean_trans = trans.strip()
-                results[idx] = clean_trans
-                orig = missing_texts[missing_indices.index(idx)]
-                key = hashlib.md5(f"{lang_code}:{orig}".encode("utf-8"), usedforsecurity=False).hexdigest()
-                _translation_cache[key] = clean_trans
-                cache_updated = True
-            else:
-                results[idx] = texts[idx]
-        if cache_updated:
-            _save_cache(_translation_cache)
-    else:
-        # Fallback: if AI failed, return original missing texts
-        for idx in missing_indices:
-            if results[idx] is None:
-                results[idx] = texts[idx]
+    # 3. Warm cache asynchronously — NEVER block HTTP response on LLM round-trip!
+    if missing_texts:
+        _warm_translation_cache_async(missing_texts, lang_code, lang_full)
 
     return results
 
@@ -349,15 +406,29 @@ def translate_moon(moon: dict, lang: str = "en") -> dict:
         return moon
 
     m = dict(moon)
-    phase_name = m.get("phase_name", "")
-    dso_impact = m.get("dso_impact", "")
-    fact = m.get("fact", "")
+    fields = [
+        m.get("phase_name", ""),
+        m.get("dso_impact", ""),
+        m.get("fact", ""),
+        m.get("orbit_status", ""),
+        m.get("terminator_feature", ""),
+        m.get("imaging_tip", ""),
+        m.get("best_filter", ""),
+    ]
 
-    translated = translate_texts([phase_name, dso_impact, fact], lang)
+    translated = translate_texts(fields, lang)
     m["phase_name"] = translated[0]
     m["dso_impact"] = translated[1]
-    if fact:
+    if fields[2]:
         m["fact"] = translated[2]
+    if fields[3]:
+        m["orbit_status"] = translated[3]
+    if fields[4]:
+        m["terminator_feature"] = translated[4]
+    if fields[5]:
+        m["imaging_tip"] = translated[5]
+    if fields[6]:
+        m["best_filter"] = translated[6]
 
     return m
 

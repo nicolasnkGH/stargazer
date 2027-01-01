@@ -79,6 +79,15 @@ export type AiSeeingResponse = SeeingData | { status: "processing" };
 export interface MoonData {
   phase_name: string;
   illumination_pct: number;
+  lunar_age_days?: number;
+  angular_diameter_arcmin?: number;
+  orbit_status?: string;
+  next_full_moon?: string;
+  next_new_moon?: string;
+  terminator_feature?: string;
+  imaging_tip?: string;
+  best_filter?: string;
+  distance_km?: number;
   emoji?: string;
   altitude_deg?: number;
   azimuth_deg?: number;

@@ -11,6 +11,7 @@ import FovModal from "./FovModal";
 import type { PlanetData } from "@/types";
 import { useClientLocation } from "@/hooks/useClientLocation";
 import { normalizePlanetKey } from "@/lib/constants/planet-grid";
+import { localizePlanetName, localizeMinScope, localizePlanetHowToFind } from "@/lib/localize-astro";
 import EyepieceSimulation from "./EyepieceSimulation";
 
 const PLANET_CONFIGS: Record<
@@ -217,8 +218,10 @@ function Planet3DCanvas({ name }: { name: string }) {
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
     renderer.setSize(w, h);
-    // Limit pixel ratio to 1.25 to save 60% memory bandwidth on Retina displays
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.32;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.setAttribute("data-transparent", "true");
     renderer.domElement.style.backgroundColor = "transparent";
 
@@ -227,17 +230,17 @@ function Planet3DCanvas({ name }: { name: string }) {
     }
     container.appendChild(renderer.domElement);
 
-    // Balanced celestial ambient illumination
-    scene.add(new THREE.AmbientLight(0xffffff, key === "sun" ? 2.5 : 0.85));
-    
-    // Warm key directional sun light
-    const dirLight = new THREE.DirectionalLight(0xfffaed, key === "sun" ? 0 : 1.6);
-    dirLight.position.set(3.5, 1.8, 2.8);
+    // Rich sculptural lighting so planets look vivid instead of flat/faint
+    scene.add(new THREE.AmbientLight(0xffffff, key === "sun" ? 2.8 : 0.45));
+
+    // Strong crisp solar key light
+    const dirLight = new THREE.DirectionalLight(0xfffaf0, key === "sun" ? 0 : 2.9);
+    dirLight.position.set(3.2, 1.6, 3.0);
     scene.add(dirLight);
 
-    // Cool deep-space celestial rim light
-    const fillLight = new THREE.DirectionalLight(0x7090c0, 0.45);
-    fillLight.position.set(-3.5, -1.2, -1.8);
+    // Subtle cool rim light to sculpt the dark limb
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.05);
+    fillLight.position.set(-3.5, -1.0, -1.5);
     scene.add(fillLight);
 
     const planetGroup = new THREE.Group();
@@ -249,23 +252,24 @@ function Planet3DCanvas({ name }: { name: string }) {
     const geo = new THREE.SphereGeometry(1, 48, 48);
     const texLoader = new THREE.TextureLoader();
     const texUrl = cfg.texUrl || `/textures/${key}.webp`;
+    const planetTex = texLoader.load(texUrl);
+    planetTex.colorSpace = THREE.SRGBColorSpace;
 
     let mat: THREE.Material;
     if (key === "sun") {
       mat = new THREE.MeshBasicMaterial({
-        map: texLoader.load(texUrl),
+        map: planetTex,
       });
     } else {
-      // Only rocky bodies (like Mercury) have bump mapping; gas & ice giants and cloud-covered Venus have smooth aerodynamic surfaces
       const isRocky = key === "mercury" || key === "moon";
       mat = new THREE.MeshStandardMaterial({
-        map: texLoader.load(texUrl),
+        map: planetTex,
         ...(isRocky && cfg.bumpScale ? {
           bumpMap: new THREE.CanvasTexture(makePlanetBump(key)),
           bumpScale: cfg.bumpScale,
         } : {}),
-        roughness: key === "venus" ? 0.85 : key === "uranus" || key === "neptune" ? 0.45 : 0.6,
-        metalness: 0.05,
+        roughness: key === "venus" ? 0.72 : key === "uranus" || key === "neptune" ? 0.38 : 0.52,
+        metalness: 0.04,
       });
     }
 
@@ -480,58 +484,72 @@ function PlanetCard({
 
   const expectText = getTxt(`scope_expect_${key}`, expDefault);
 
-  return (
-    <div className="hud-card relative rounded-2xl border border-white/10 bg-slate-950/80 p-4 flex flex-col justify-between shadow-lg hover:border-sky-400/40 transition-all overflow-hidden group">
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_50%,transparent_50%)] bg-[size:100%_4px] pointer-events-none z-10" />
+  const PLANET_AMBIENT_GLOW: Record<string, string> = {
+    mercury: "radial-gradient(circle at 50% 42%, rgba(226,232,240,0.22) 0%, transparent 62%)",
+    venus: "radial-gradient(circle at 50% 42%, rgba(253,230,138,0.26) 0%, transparent 62%)",
+    mars: "radial-gradient(circle at 50% 42%, rgba(249,115,22,0.28) 0%, transparent 62%)",
+    jupiter: "radial-gradient(circle at 50% 42%, rgba(245,158,11,0.26) 0%, transparent 62%)",
+    saturn: "radial-gradient(circle at 50% 42%, rgba(251,191,36,0.26) 0%, transparent 62%)",
+    uranus: "radial-gradient(circle at 50% 42%, rgba(34,211,238,0.24) 0%, transparent 62%)",
+    neptune: "radial-gradient(circle at 50% 42%, rgba(59,130,246,0.30) 0%, transparent 62%)",
+  };
+  const ambientGlow = PLANET_AMBIENT_GLOW[key] || "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.08) 0%, transparent 65%)";
 
+  return (
+    <div
+      className="liquid-glass relative rounded-[22px] p-4 flex flex-col justify-between transition-all duration-300 hover:border-white/[0.22] hover:-translate-y-0.5 overflow-hidden group"
+      style={{ backgroundImage: ambientGlow }}
+    >
       <div className="relative z-20">
-        {/* Card Header: Emoji + Title + Direction + Mode Toggle */}
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">{planet.emoji}</span>
+        {/* Card Header: Clean Name + Constellation + Direction Pill */}
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-lg opacity-80">{planet.emoji}</span>
             <div>
-              <h3 className="text-base font-bold text-slate-100 leading-tight">
-                {planet.name}
+              <h3 className="text-base font-semibold text-white tracking-tight leading-tight">
+                {localizePlanetName(planet.name, locale)}
               </h3>
+              <span className="text-[0.65rem] font-mono text-zinc-400">
+                {planet.constellation}
+              </span>
             </div>
           </div>
-          <span className="rounded bg-sky-950/80 border border-sky-400/30 px-2 py-0.5 font-mono text-[0.65rem] font-bold text-sky-300">
+          <span className="liquid-pill rounded-full px-2.5 py-0.5 font-mono text-[0.65rem] font-medium text-zinc-200">
             {planet.direction || "E"}
           </span>
         </div>
 
-        {/* View Mode Toggle Switch (3D Globe vs Telescope Simulator) */}
+        {/* Sleek Liquid Glass Segmented Toggle (3D Globe vs Scope View) */}
         {simData && (
-          <div className="flex items-center justify-between mb-2 bg-slate-900/90 border border-white/10 p-1 rounded-lg">
+          <div className="grid grid-cols-2 gap-1 mb-3 bg-white/[0.04] border border-white/[0.08] p-1 rounded-full">
             <button
               type="button"
               onClick={() => setLocalViewMode("3d")}
-              className={`flex-1 py-1 text-[0.65rem] font-bold rounded-md transition-all cursor-pointer ${
+              className={`py-1 text-[0.68rem] font-medium rounded-full transition-all cursor-pointer ${
                 localViewMode === "3d"
-                  ? "bg-sky-500/30 text-sky-200 border border-sky-400/50 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.16] text-white border border-white/[0.22] shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
               }`}
             >
-              {getTxt("planet_btn_3d_globe", locale === "pt" || locale === "es" ? "🌐 Globo 3D" : "🌐 3D Globe")}
+              {getTxt("planet_btn_3d_globe", "3D Globe").replace(/^🌐\s*/, "")}
             </button>
             <button
               type="button"
               onClick={() => setLocalViewMode("sim")}
-              className={`flex-1 py-1 text-[0.65rem] font-bold rounded-md transition-all cursor-pointer ${
+              className={`py-1 text-[0.68rem] font-medium rounded-full transition-all cursor-pointer ${
                 localViewMode === "sim"
-                  ? "bg-purple-500/30 text-purple-200 border border-purple-400/50 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.16] text-white border border-white/[0.22] shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
               }`}
             >
-              {getTxt("planet_btn_scope_view", locale === "pt" ? "🔭 Visão Telescópio" : locale === "es" ? "🔭 Vista Telescopio" : "🔭 Scope View")}
+              {getTxt("planet_btn_scope_view", "Scope View").replace(/^🔭\s*/, "")}
             </button>
           </div>
         )}
 
-        {/* Viewport Display: 3D Globe OR Live Procedural Optical Telescope Eyepiece */}
+        {/* Viewport Display: 3D Globe OR Optical Telescope Eyepiece */}
         {localViewMode === "sim" && simData ? (
-          <div className="w-full h-44 rounded-xl overflow-hidden relative border border-purple-500/30 bg-[#020617] group/sim shadow-inner flex items-center justify-center">
-            {/* Stelvision-Style Metallic Eyepiece Barrel Frame */}
+          <div className="w-full h-44 rounded-2xl overflow-hidden relative border border-white/[0.1] bg-black/80 group/sim flex items-center justify-center">
             <div className="relative w-36 h-36 rounded-full border-[5px] border-zinc-800 bg-black shadow-[inset_0_0_25px_#000,0_0_20px_rgba(0,0,0,0.95)] flex items-center justify-center overflow-hidden z-10">
               <EyepieceSimulation
                 targetName={planet.name}
@@ -542,47 +560,25 @@ function PlanetCard({
               <div className="absolute inset-0 rounded-full shadow-[inset_0_0_15px_rgba(0,0,0,0.95)] pointer-events-none z-20" />
             </div>
 
-            {/* Eyepiece Reticle HUD Badge */}
-            <div className="absolute top-2 left-2 bg-slate-950/90 border border-purple-400/40 px-2 py-0.5 rounded text-[0.6rem] font-mono text-purple-300 font-bold backdrop-blur-sm shadow-md z-30">
-              🔭 {getTxt(eyepieceHudKey, eyepieceHudDefault)}
+            <div className="absolute top-2.5 left-2.5 liquid-pill px-2.5 py-0.5 rounded-full text-[0.6rem] font-mono text-zinc-200 z-30">
+              {getTxt(eyepieceHudKey, eyepieceHudDefault)}
             </div>
 
-            {/* Eyepiece Selector Controls (25mm / 10mm / 6mm) */}
-            <div className="absolute bottom-2 left-2 right-2 flex items-center justify-center gap-1 bg-slate-950/90 border border-white/15 p-1 rounded-lg backdrop-blur-sm z-30">
-              <span className="text-[0.58rem] font-mono text-zinc-400 mr-1 select-none">{getTxt("eyepiece_selector_lbl", "Ocular:")}</span>
-              <button
-                type="button"
-                onClick={() => setEyepiece("25mm")}
-                className={`px-2 py-0.5 text-[0.6rem] font-mono font-bold rounded transition-all cursor-pointer ${
-                  eyepiece === "25mm"
-                    ? "bg-purple-500/40 text-purple-200 border border-purple-400/60 shadow-sm"
-                    : "bg-white/5 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {getTxt("eyepiece_opt_25mm", "25mm (48x)")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEyepiece("10mm")}
-                className={`px-2 py-0.5 text-[0.6rem] font-mono font-bold rounded transition-all cursor-pointer ${
-                  eyepiece === "10mm"
-                    ? "bg-purple-500/40 text-purple-200 border border-purple-400/60 shadow-sm"
-                    : "bg-white/5 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {getTxt("eyepiece_opt_10mm", "10mm (120x)")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEyepiece("6mm")}
-                className={`px-2 py-0.5 text-[0.6rem] font-mono font-bold rounded transition-all cursor-pointer ${
-                  eyepiece === "6mm"
-                    ? "bg-purple-500/40 text-purple-200 border border-purple-400/60 shadow-sm"
-                    : "bg-white/5 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {getTxt("eyepiece_opt_6mm", "6mm (200x)")}
-              </button>
+            <div className="absolute bottom-2 left-2 right-2 flex items-center justify-center gap-1 bg-slate-950/85 border border-white/[0.12] p-1 rounded-full backdrop-blur-md z-30">
+              {(["25mm", "10mm", "6mm"] as const).map((ep) => (
+                <button
+                  key={ep}
+                  type="button"
+                  onClick={() => setEyepiece(ep)}
+                  className={`px-2.5 py-0.5 text-[0.6rem] font-mono font-medium rounded-full transition-all cursor-pointer ${
+                    eyepiece === ep
+                      ? "bg-white/[0.18] text-white border border-white/[0.24]"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {ep === "25mm" ? "25mm (48×)" : ep === "10mm" ? "10mm (120×)" : "6mm (200×)"}
+                </button>
+              ))}
             </div>
           </div>
         ) : (
@@ -590,38 +586,33 @@ function PlanetCard({
         )}
       </div>
 
-      <div className="relative z-20 mt-2">
-        {/* Action Button: Simulate Sky View (Aladin FOV Modal) */}
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="inline-block rounded-md border border-sky-500/30 bg-sky-950/40 px-2 py-0.5 text-[0.7rem] font-mono font-bold text-sky-300">
-            {planet.constellation}
-          </span>
-          <button
-            type="button"
-            onClick={() => onSimulate(planet)}
-            className="rounded-lg border border-purple-500/40 bg-purple-950/60 hover:bg-purple-500/30 px-2.5 py-1 text-[0.68rem] font-bold text-purple-300 transition-all active:scale-95 shadow-sm cursor-pointer"
-          >
-            {getTxt("planet_simulate_btn", locale === "pt" ? "Simular Visão 🔭" : locale === "es" ? "Simular Vista 🔭" : "Simulate View 🔭")}
-          </button>
-        </div>
-
-        {/* Telescope Expectation Guide Note */}
+      <div className="relative z-20 mt-3 space-y-2.5">
+        {/* Sleek Neutral Glass Optics Note (Replaces Purple AI Box) */}
         {simData && (
-          <div className="mb-2 p-2 rounded-lg bg-purple-950/40 border border-purple-500/20 text-[0.68rem] text-purple-200/90 leading-tight">
-            <span className="font-bold text-purple-300 block mb-0.5">
-              {getTxt("scope_expectation_lbl", locale === "pt" ? "✨ Expectativa do Telescópio" : locale === "es" ? "✨ Expectativa del Telescopio" : "✨ Scope Expectation")} ({simData.minScope}):
-            </span>
-            {expectText}
+          <div className="rounded-xl bg-white/[0.035] border border-white/[0.08] p-2.5 text-[0.7rem] text-zinc-300 leading-relaxed">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="font-medium text-zinc-200 text-[0.68rem]">
+                {localizeMinScope(simData.minScope, locale)}
+              </span>
+              <button
+                type="button"
+                onClick={() => onSimulate(planet)}
+                className="liquid-pill hover:bg-white/[0.14] rounded-full px-2.5 py-0.5 text-[0.65rem] font-medium text-white transition-all cursor-pointer"
+              >
+                {getTxt("planet_fov_preview", "FOV Preview")}
+              </button>
+            </div>
+            <p className="text-zinc-400 line-clamp-2">{expectText}</p>
           </div>
         )}
 
-        <div className="mt-2 border-t border-white/10 pt-2 text-xs flex flex-col gap-1">
-          <span className={`font-bold flex items-center gap-1.5 ${planet.visible_tonight ? "text-emerald-300" : "text-slate-400"}`}>
-            <span className={`h-2 w-2 rounded-full ${planet.visible_tonight ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" : "bg-slate-600"}`} />
+        <div className="border-t border-white/[0.08] pt-2.5 text-xs flex flex-col gap-1">
+          <span className={`font-medium flex items-center gap-1.5 ${planet.visible_tonight ? "text-emerald-300" : "text-zinc-500"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${planet.visible_tonight ? "bg-emerald-400" : "bg-zinc-600"}`} />
             {planet.visible_tonight ? t("visible_tonight") : t("not_visible_tonight")}
           </span>
           <p className="text-[0.75rem] text-slate-300 leading-snug line-clamp-2 mt-0.5">
-            {planet.how_to_find}
+            {localizePlanetHowToFind(planet.how_to_find, locale)}
           </p>
           <span className="text-[0.7rem] text-slate-400 font-mono mt-0.5">
             {t("lbl_rise").replace(/:+$/, "")}: {(planet.rise_time || "N/A").replace(/^:\s*/, "")} · {t("lbl_set").replace(/:+$/, "")}: {(planet.set_time || "N/A").replace(/^:\s*/, "")}
@@ -671,25 +662,25 @@ export default function PlanetGrid({ planets: initialPlanets = [] }: { planets?:
   };
 
   return (
-    <section id="card-planets" className="card w-full mb-8 border border-sky-500/20 bg-slate-900/90 shadow-xl overflow-hidden">
-      <div className="card-header border-b border-sky-500/20 px-6 py-4 bg-slate-900/80 justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2">
-          <Icon name="orbit" className="h-5 w-5 text-sky-400" />
-          <h2 className="text-base font-bold text-slate-100 tracking-wide">
+    <section id="card-planets" className="liquid-glass rounded-[24px] w-full mb-8 overflow-hidden">
+      <div className="flex items-center justify-between flex-wrap gap-3 border-b border-white/[0.08] px-6 py-4 bg-white/[0.02]">
+        <div className="flex items-center gap-2.5">
+          <Icon name="orbit" className="h-4 w-4 text-zinc-300" />
+          <h2 className="text-base font-semibold text-white tracking-tight">
             {t("planets_tonight")}
           </h2>
         </div>
 
-        {/* Global View Mode Toggle: 3D Globes vs Telescope Simulator Views */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center bg-slate-950 border border-white/15 p-1 rounded-xl text-xs">
+        {/* Global View Mode Toggle — Liquid Glass Pill */}
+        <div className="flex items-center gap-2.5">
+          <div className="inline-flex items-center bg-white/[0.04] border border-white/[0.09] p-1 rounded-full text-xs">
             <button
               type="button"
               onClick={() => setGlobalViewMode("3d")}
-              className={`px-3 py-1 font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`px-3.5 py-1 font-medium rounded-full transition-all cursor-pointer ${
                 globalViewMode === "3d"
-                  ? "bg-sky-500/30 text-sky-300 border border-sky-400/40 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.16] text-white border border-white/[0.22] shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
               }`}
             >
               {getTxt("planets_view_3d_globes", locale === "pt" || locale === "es" ? "Globos 3D" : "3D Globes")}
@@ -697,10 +688,10 @@ export default function PlanetGrid({ planets: initialPlanets = [] }: { planets?:
             <button
               type="button"
               onClick={() => setGlobalViewMode("sim")}
-              className={`px-3 py-1 font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`px-3.5 py-1 font-medium rounded-full transition-all cursor-pointer ${
                 globalViewMode === "sim"
-                  ? "bg-purple-500/30 text-purple-300 border border-purple-400/40 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.16] text-white border border-white/[0.22] shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
               }`}
             >
               {getTxt("planets_view_scope_views", locale === "pt" ? "Vistas de Telescópio" : locale === "es" ? "Vistas de Telescopio" : "Scope Views")}

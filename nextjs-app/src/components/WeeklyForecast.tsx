@@ -6,8 +6,9 @@ import Icon from "./Icon";
 import SourceTooltip from "./SourceTooltip";
 import type { WeeklyReport } from "@/types";
 import { UNITS_STORAGE_KEY } from "@/lib/constants";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { useClientLocation } from "@/hooks/useClientLocation";
+import { localizeWeekdayAndDate, localizeMonthDateString } from "@/lib/localize-astro";
 
 function getMoonEmoji(illum: number, phaseName?: string): string {
   const p = (phaseName || "").toLowerCase();
@@ -57,6 +58,7 @@ const swrFetcher = (url: string) => fetch(url).then((res) => res.json());
 
 export default function WeeklyForecast({ report: initialReport }: { report: WeeklyReport | null }) {
   const t = useTranslations();
+  const locale = useLocale();
   const [isMetric, setIsMetric] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -116,7 +118,7 @@ export default function WeeklyForecast({ report: initialReport }: { report: Week
             description={t.has("source_desc_weekly") ? t("source_desc_weekly") : "7-day outlook combining multi-model atmospheric forecasts (ECMWF, GFS, ICON) with lunar illumination and astronomical dark window calculations."}
             attribution="Open-Meteo / Astronomical Ephemeris"
           />
-          <span className="text-xs font-mono text-slate-400 font-semibold">{report.week_start}</span>
+          <span className="text-xs font-mono text-slate-400 font-semibold">{localizeMonthDateString(report.week_start, locale)}</span>
         </div>
       </div>
 
@@ -128,15 +130,18 @@ export default function WeeklyForecast({ report: initialReport }: { report: Week
               <span className="text-2xl">🌟</span>
               <div>
                 <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">
-                  Best Observing Night This Week
+                  {t("weekly_best_night")}
                 </span>
                 <p className="text-sm font-bold text-slate-100 mt-0.5">
-                  {bestNight.date} — <span className="text-emerald-300 font-semibold">{bestNight.reason}</span>
+                  {localizeWeekdayAndDate(bestNight.date, locale).weekday}
+                  {bestNight.reason ? (
+                    <> — <span className="text-emerald-300 font-semibold">{bestNight.reason}</span></>
+                  ) : null}
                 </p>
               </div>
             </div>
             <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3.5 py-1 text-xs font-bold text-emerald-300">
-              Optimal Sky Window
+              {t("weekly_optimal_window")}
             </span>
           </div>
         )}
@@ -192,18 +197,20 @@ export default function WeeklyForecast({ report: initialReport }: { report: Week
                   }`}
                 >
                   {/* Day Header */}
-                  <div className="flex items-center justify-between w-full pb-2 border-b border-white/10">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-1.5 w-full pb-2 border-b border-white/10">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <StatusDot cloud_pct={day.cloud_pct} />
-                      <span className="text-xs font-bold text-slate-100 tracking-wide">{day.date.split(",")[0]}</span>
+                      <span className="text-xs font-bold text-slate-100 tracking-wide truncate">
+                        {localizeWeekdayAndDate(day.date, locale).weekday}
+                      </span>
                     </div>
                     {isToday ? (
-                      <span className="text-[0.62rem] font-bold text-cyan-300 bg-cyan-950/90 border border-cyan-400/50 px-1.5 py-0.5 rounded shadow-sm">
-                        TODAY
+                      <span className="text-[0.6rem] font-bold text-sky-200 bg-sky-400/20 border border-sky-300/45 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                        {t("weekly_today")}
                       </span>
                     ) : (
-                      <span className="text-[0.65rem] text-slate-400 font-mono">
-                        {day.date.split(" ")[1] || ""}
+                      <span className="text-[0.65rem] text-slate-400 font-mono flex-shrink-0">
+                        {localizeWeekdayAndDate(day.date, locale).shortDate}
                       </span>
                     )}
                   </div>
@@ -216,7 +223,7 @@ export default function WeeklyForecast({ report: initialReport }: { report: Week
                   {/* Sky Clarity Meter Bar */}
                   <div className="w-full space-y-1">
                     <div className="flex items-center justify-between text-[0.65rem]">
-                      <span className="text-slate-400 font-medium">Sky Clarity</span>
+                      <span className="text-slate-400 font-medium">{t("lbl_factor_sky")}</span>
                       <span className={`font-mono font-bold ${clearScore > 70 ? "text-emerald-400" : clearScore > 40 ? "text-amber-400" : "text-rose-400"}`}>
                         {Math.round(clearScore)}%
                       </span>
@@ -237,24 +244,24 @@ export default function WeeklyForecast({ report: initialReport }: { report: Week
 
                   {/* Weather & Sky Stats */}
                   <div className="space-y-1.5 w-full text-xs bg-slate-900/60 p-2.5 rounded-xl border border-white/5">
-                    <div className="flex items-center justify-between text-slate-300">
-                      <span className="text-slate-400 flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2 text-slate-300">
+                      <span className="text-slate-400 flex items-center gap-1 truncate">
                         <span>☁️</span>
                         <span>{t("lbl_clouds") || "Clouds"}</span>
                       </span>
-                      <span className="font-mono font-bold text-cyan-300">{Math.round(day.cloud_pct)}%</span>
+                      <span className="font-mono font-bold text-cyan-300 flex-shrink-0">{Math.round(day.cloud_pct)}%</span>
                     </div>
 
-                    <div className="flex items-center justify-between text-slate-300">
-                      <span className="text-slate-400 flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2 text-slate-300">
+                      <span className="text-slate-400 flex items-center gap-1 truncate">
                         <span>🌡️</span>
                         <span>{t("lbl_temp") || "Temp"}</span>
                       </span>
-                      <span className="font-mono font-bold text-amber-300">{tempDisplay}</span>
+                      <span className="font-mono font-bold text-amber-300 flex-shrink-0">{tempDisplay}</span>
                     </div>
 
-                    <div className="flex items-center justify-between text-slate-300">
-                      <span className="text-slate-400 flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2 text-slate-300">
+                      <span className="text-slate-400 flex items-center gap-1 truncate">
                         <span>{moonEmoji}</span>
                         <span>{t("lbl_moon") || "Moon"}</span>
                       </span>
